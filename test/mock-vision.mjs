@@ -26,11 +26,11 @@ export async function mockVision({port=0,delay=0}={}) {
     const [x0,y0,x1,y1]=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)],w=x1-x0,h=y1-y0,cx=(x0+x1)/2;
     const parts=[
       {name:'Body',shape:'cylinder',segments:8,size:[60,52,48],taper:[.8,.8],color,decals:[{shape:'oval',at:[.5,.45],size:[.6,.8],color:'#f2e4c6'}]},
-      {name:'Head',shape:'ball',segments:8,size:[56,48,48],color:'#f1ede4',colors:{top:color},attach:{parent:0,side:'top',embed:.12},
+      {name:'Head',shape:'ball',segments:8,size:[56,48,48],color:'#f1ede4',colors:{top:color},attach:{parent:0,side:'top'},
         decals:[{shape:'oval',at:[.38,.58],size:[.1,.12],color:'#1d1a17'},{shape:'oval',at:[.62,.58],size:[.1,.12],color:'#1d1a17'}]},
-      {name:'Snout',shape:'ball',segments:6,size:[20,16,18],color:'#d98a5a',attach:{parent:1,side:'front',at:[0,-.3],embed:.3}},
-      {name:'Arm',shape:'cylinder',segments:6,size:[13,32,13],color,mirror:true,attach:{parent:0,side:'left',at:[0,.5],droop:60,lean:30}},
-      {name:'Paw',shape:'ball',segments:6,size:[13,10,13],color:'#2b2522',mirror:true,attach:{parent:3,side:'end',embed:.2}}];
+      {name:'Snout',shape:'ball',segments:6,size:[20,16,18],color:'#d98a5a',attach:{parent:1,side:'front',at:[0,-.3]}},
+      {name:'Arm',shape:'cylinder',segments:6,size:[13,32,13],color,mirror:true,attach:{parent:0,side:'left',at:[0,.5],mode:'flat',spin:-15}},
+      {name:'Paw',shape:'box',size:[14,12,14],color:'#2b2522',mirror:true,attach:{parent:3,side:'end'}}];
     known.set('data:image/jpeg;base64,'+jpg.toString('base64'),{key,outline,plan:{title:plan.title,subject:plan.title,parts}});
   }
   const calls=[];

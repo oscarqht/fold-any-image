@@ -9,12 +9,6 @@ import { unfoldMesh } from './shell.mjs';
 
 export const SHAPES = ['box', 'frustum', 'pyramid', 'wedge', 'cylinder', 'cone', 'ball'];
 const SIDES = { top: [0, 1, 0], bottom: [0, -1, 0], front: [0, 0, 1], back: [0, 0, -1], left: [-1, 0, 0], right: [1, 0, 0] };
-// Child frames (right, up, forward) keep each part's own front toward the viewer where possible.
-const FRAMES = {
-  top: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], bottom: [[-1, 0, 0], [0, -1, 0], [0, 0, 1]],
-  front: [[1, 0, 0], [0, 0, 1], [0, -1, 0]], back: [[1, 0, 0], [0, 0, -1], [0, 1, 0]],
-  left: [[0, 1, 0], [-1, 0, 0], [0, 0, 1]], right: [[0, -1, 0], [1, 0, 0], [0, 0, 1]],
-};
 const hex = s => typeof s === 'string' && /^#[0-9a-f]{6}$/i.test(s);
 const num = (n, lo, hi) => typeof n === 'number' && Number.isFinite(n) && n >= lo && n <= hi;
 const pair = (p, lo, hi) => Array.isArray(p) && p.length === 2 && p.every(n => num(n, lo, hi));
@@ -26,29 +20,32 @@ function checkDecal(d) {
   return ['oval', 'rect', 'diamond'].includes(d.shape) && pair(d.at, 0, 1) && pair(d.size, .01, 1);
 }
 
+// Physical limits: every part is big enough to fold and glue, and round
+// parts have few, flat faces with flat ends to glue against.
+export const MIN_PART = 10, MIN_CONTACT = 60;
+
 export function validateFigure(input) {
   const parts = input?.parts;
   if (!Array.isArray(parts) || parts.length < 1 || parts.length > 16) throw new Error('A figure needs 1–16 parts.');
   const out = parts.map((p, i) => {
     if (!p || !str(p.name, 32) || !SHAPES.includes(p.shape) || !Array.isArray(p.size) || p.size.length !== 3 ||
-        !p.size.every(n => num(n, 4, 150)) || !hex(p.color)) {
-      throw new Error(`Part ${i + 1} needs a name, a shape (${SHAPES.join(', ')}), a size [w,h,d] of 4–150 mm and a hex color.`);
+        !p.size.every(n => num(n, MIN_PART, 150)) || !hex(p.color)) {
+      throw new Error(`Part ${i + 1} needs a name, a shape (${SHAPES.join(', ')}), a size [w,h,d] of ${MIN_PART}–150 mm and a hex color.`);
     }
     const taper = p.taper ?? [1, 1], segments = p.segments ?? 8, colors = p.colors ?? {}, decals = p.decals ?? [];
-    if (!pair(taper, .15, 1.6) || !Number.isInteger(segments) || segments < 5 || segments > 12 || typeof colors !== 'object' ||
+    if (!pair(taper, .3, 1.6) || ![6, 8].includes(segments) || typeof colors !== 'object' ||
         Object.entries(colors).some(([k, c]) => !(k in SIDES) || !hex(c)) || !Array.isArray(decals) || decals.length > 120 || !decals.every(checkDecal)) {
-      throw new Error(`Part ${i + 1} has an invalid taper, segment count, side colors or decals.`);
+      throw new Error(`Part ${i + 1} has an invalid taper, segment count (6 or 8), side colors or decals.`);
     }
     const attach = i === 0 ? null : p.attach;
     if (i > 0 && (!attach || !Number.isInteger(attach.parent) || attach.parent < 0 || attach.parent >= i || !(attach.side in SIDES || attach.side === 'end') ||
-        !pair(attach.at ?? [0, 0], -1, 1) || !num(attach.embed ?? 0, 0, .6) || !num(attach.droop ?? 0, -90, 90) || !num(attach.lean ?? 0, -90, 90))) {
+        !pair(attach.at ?? [0, 0], -1, 1) || !['out', 'flat'].includes(attach.mode ?? 'out') || !num(attach.spin ?? 0, -90, 90))) {
       throw new Error(`Part ${i + 1} must attach to a side of an earlier part.`);
     }
     if (p.mirror !== undefined && typeof p.mirror !== 'boolean') throw new Error(`Part ${i + 1} has an invalid mirror flag.`);
     return { name: p.name.trim(), shape: p.shape, size: [...p.size], taper: [...taper], segments, color: p.color, colors: { ...colors },
       decals: decals.map(d => ({ ...d })), mirror: Boolean(p.mirror) && i > 0,
-      attach: attach && { parent: attach.parent, side: attach.side, at: [...(attach.at ?? [0, 0])], embed: attach.embed ?? 0,
-        droop: attach.droop ?? 0, lean: attach.lean ?? 0 } };
+      attach: attach && { parent: attach.parent, side: attach.side, at: [...(attach.at ?? [0, 0])], mode: attach.mode ?? 'out', spin: attach.spin ?? 0 } };
   });
   const total = out.length + out.filter(p => p.mirror).length;
   if (total > 24) throw new Error('A figure can have at most 24 parts including mirrored pairs.');
@@ -72,14 +69,15 @@ function expand(parts) {
     twin.set(i, list.length);
     list.push({ ...p, name: flip(original.name), mirrored: true, attach: { ...p.attach,
       parent: twin.has(p.attach.parent) ? twin.get(p.attach.parent) : parent,
-      side: swap(side), at: side === 'left' || side === 'right' ? [...at] : [-at[0], at[1]] } });
+      side: swap(side), at: side === 'left' || side === 'right' ? [...at] : [-at[0], at[1]], spin: -p.attach.spin } });
   });
   return list;
 }
 
 function shapePoints({ shape, size: [w, h, d], taper: [tx, tz], segments: n }) {
-  const ring = (y, sx, sz, count, turn = 0) => Array.from({ length: count }, (_, i) => {
-    const a = 2 * Math.PI * (i + turn) / count;
+  // Rings keep flat faces toward ±z (and ±x for octagons) so parts can lie flush.
+  const ring = (y, sx, sz, count) => Array.from({ length: count }, (_, i) => {
+    const a = 2 * Math.PI * (i + (count === 6 ? 0 : .5)) / count;
     return new Vector3(Math.cos(a) * w / 2 * sx, y, Math.sin(a) * d / 2 * sz);
   });
   const rect = (y, sx, sz) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => new Vector3(a * w / 2 * sx, y, b * d / 2 * sz));
@@ -88,16 +86,10 @@ function shapePoints({ shape, size: [w, h, d], taper: [tx, tz], segments: n }) {
     case 'frustum': return [...rect(0, 1, 1), ...rect(h, tx, tz)];
     case 'pyramid': return [...rect(0, 1, 1), new Vector3(0, h, 0)];
     case 'wedge': return [...rect(0, 1, 1), new Vector3(-w / 2, h, 0), new Vector3(w / 2, h, 0)];
-    case 'cylinder': return [...ring(0, 1, 1, n, .5), ...ring(h, tx, tz, n, .5)];
-    case 'cone': return [...ring(0, 1, 1, n, .5), new Vector3(0, h, 0)];
-    default: { // ball: alternating rings make even triangular facets
-      const bands = Math.max(3, Math.round(n / 2)), pts = [new Vector3(0, 0, 0), new Vector3(0, h, 0)];
-      for (let b = 1; b < bands; b++) {
-        const lat = -Math.PI / 2 + Math.PI * b / bands;
-        pts.push(...ring(h / 2 + Math.sin(lat) * h / 2, Math.cos(lat), Math.cos(lat), n, b % 2 ? 0 : .5));
-      }
-      return pts;
-    }
+    case 'cylinder': return [...ring(0, 1, 1, n), ...ring(h, tx, tz, n)];
+    case 'cone': return [...ring(0, 1, 1, n), new Vector3(0, h, 0)];
+    default: // ball: a faceted barrel with flat ends to stand on and glue to
+      return [...ring(0, .62, .62, n), ...ring(h * .3, 1, 1, n), ...ring(h * .7, 1, 1, n), ...ring(h, .62, .62, n)];
   }
 }
 
@@ -132,11 +124,6 @@ function hullFaces(points) {
     for (let v = next.get(start); v && v !== start && ring.length <= next.size; v = next.get(v)) ring.push(v);
     return { vertices: ring, normal: group[0].normal.clone() };
   });
-}
-
-function frame(side) {
-  const [r, u, f] = FRAMES[side].map(v => new Vector3(...v));
-  return new Matrix4().makeBasis(r, u, f);
 }
 
 // Exit point of a ray through a convex solid, from its inside.
@@ -176,35 +163,87 @@ function clipConvex(subject, clipper) {
   return out;
 }
 
-function solidOf(spec, parent) {
-  let matrix = new Matrix4();
-  if (spec.attach?.side === 'end' && parent) {
-    // Continue along the parent's own axis: a hand at the end of an arm.
-    matrix = parent.matrix.clone().multiply(new Matrix4().makeTranslation(0, parent.height * (1 - spec.attach.embed), 0))
-      .multiply(new Matrix4().makeRotationX(spec.attach.lean * Math.PI / 180));
-  } else if (spec.attach && parent) {
-    const { side, at, embed } = spec.attach, dir = new Vector3(...SIDES[side]);
-    const center = parent.lo.clone().add(parent.hi).multiplyScalar(.5), half = parent.hi.clone().sub(parent.lo).multiplyScalar(.5);
-    // Offsets run across the attachment side: x (z for left/right), then y (z for top/bottom).
-    const lateral = side === 'top' || side === 'bottom' ? [new Vector3(1, 0, 0), new Vector3(0, 0, 1)]
-      : side === 'left' || side === 'right' ? [new Vector3(0, 0, 1), new Vector3(0, 1, 0)] : [new Vector3(1, 0, 0), new Vector3(0, 1, 0)];
-    let anchor = null;
-    for (let shrink = 1; shrink > .05 && !anchor; shrink *= .8) {
-      const start = center.clone().addScaledVector(lateral[0], at[0] * shrink * lateral[0].dot(half) * .92)
-        .addScaledVector(lateral[1], at[1] * shrink * lateral[1].dot(half) * .92);
-      if (parent.planes.every(({ n, c }) => n.dot(start) <= c + 1e-6)) anchor = exit(parent.planes, start, dir);
-    }
-    anchor ??= exit(parent.planes, center, dir);
-    // Sink the part slightly into a rounded parent so it sits flush.
-    matrix = frame(side).setPosition(anchor.addScaledVector(dir, -spec.size[1] * embed));
-    // droop swings a sideways part's tip down; lean tips any part forward.
-    const droop = (side === 'left' ? 1 : side === 'right' ? -1 : 0) * spec.attach.droop * Math.PI / 180;
-    matrix.multiply(new Matrix4().makeRotationZ(droop)).multiply(new Matrix4().makeRotationX(spec.attach.lean * Math.PI / 180));
-  }
+function hitFace(parent, start, dir) {
+  let best = null;
+  parent.faces.forEach((face, k) => {
+    const along = face.normal.dot(dir);
+    if (along <= 1e-9) return;
+    const t = (parent.planes[k].c - face.normal.dot(start)) / along;
+    if (!best || t < best.t) best = { t, face };
+  });
+  return { point: start.clone().addScaledVector(dir, best.t), face: best.face };
+}
+
+// Area shared by two coplanar convex faces: the part's glue face and the
+// face of its parent it sits on.
+function contact(a, b, n) {
+  const u = a[1].clone().sub(a[0]).normalize(), v = n.clone().cross(u);
+  const flat = pts => pts.map(p => new Vector2(p.dot(u), p.dot(v)));
+  const shared = clipConvex(flat(a), flat(b));
+  return Math.abs(shared.reduce((s, p, i) => s + p.x * shared[(i + 1) % shared.length].y - shared[(i + 1) % shared.length].x * p.y, 0)) / 2;
+}
+
+function place(spec, matrix) {
   const points = shapePoints(spec).map(p => p.applyMatrix4(matrix));
   const faces = hullFaces(points);
   const lo = points.reduce((m, p) => m.min(p), points[0].clone()), hi = points.reduce((m, p) => m.max(p), points[0].clone());
   return { faces, lo, hi, matrix, height: spec.size[1], planes: faces.map(f => ({ n: f.normal, c: f.normal.dot(f.vertices[0].point) })) };
+}
+
+// Every part is glued flat against one face of its parent: "out" stands on
+// its base (a head on a body), "flat" lies along the face on its back (an arm
+// hanging down a body's side). The shared area must be big enough to glue.
+function solidOf(spec, parent) {
+  if (!spec.attach || !parent) return place(spec, new Matrix4());
+  const { side, at, mode, spin } = spec.attach;
+  let target, along;
+  if (side === 'end') {
+    // The far end of the parent's own axis: a hand at the end of an arm.
+    const axis = new Vector3(0, 1, 0).transformDirection(parent.matrix);
+    target = parent.faces.reduce((a, b) => b.normal.dot(axis) > a.normal.dot(axis) ? b : a);
+    along = target.vertices.reduce((s, v) => s.add(v.point), new Vector3()).divideScalar(target.vertices.length);
+  } else {
+    const dir = new Vector3(...SIDES[side]);
+    const center = parent.lo.clone().add(parent.hi).multiplyScalar(.5), half = parent.hi.clone().sub(parent.lo).multiplyScalar(.5);
+    const lateral = side === 'top' || side === 'bottom' ? [new Vector3(1, 0, 0), new Vector3(0, 0, 1)]
+      : side === 'left' || side === 'right' ? [new Vector3(0, 0, 1), new Vector3(0, 1, 0)] : [new Vector3(1, 0, 0), new Vector3(0, 1, 0)];
+    const start = center.clone().addScaledVector(lateral[0], at[0] * lateral[0].dot(half) * .8).addScaledVector(lateral[1], at[1] * lateral[1].dot(half) * .8);
+    ({ point: along, face: target } = hitFace(parent, start, dir));
+  }
+  const n = target.normal.clone(), outline = target.vertices.map(v => v.point);
+  const middle = outline.reduce((s, p) => s.add(p), new Vector3()).divideScalar(outline.length);
+  const down = new Vector3(0, -1, 0).addScaledVector(n, n.y);
+  const flat = mode === 'flat' && down.lengthSq() > .1;
+  let up, forward;
+  if (flat) { up = down.normalize(); forward = n; }
+  else {
+    up = n;
+    forward = new Vector3(0, 0, 1).addScaledVector(n, -n.z);
+    if (forward.lengthSq() < .1) forward = new Vector3(0, -1, 0).addScaledVector(n, -n.y);
+    forward.normalize();
+  }
+  const right = up.clone().cross(forward);
+  const spinAround = new Matrix4().makeRotationAxis(n, spin * Math.PI / 180);
+  let best = null;
+  // Slide toward the middle of the parent face until the joint is gluable.
+  for (const k of [0, .25, .5, .75, 1]) {
+    const anchor = along.clone().lerp(middle, k);
+    const basis = new Matrix4().makeBasis(right, up, forward).premultiply(spinAround);
+    // Rest the glue face (the one facing back into the parent) on the parent face.
+    const lowest = Math.min(...shapePoints(spec).map(p => p.applyMatrix4(basis).dot(n)));
+    const offset = anchor.clone().addScaledVector(n, -lowest);
+    const solid = place(spec, basis.clone().premultiply(new Matrix4().makeTranslation(offset.x, offset.y, offset.z)));
+    const face = solid.faces.reduce((a, b) => b.normal.dot(n) < a.normal.dot(n) ? b : a);
+    const glueArea = contact(face.vertices.map(v => v.point), face.vertices.map(v => v.point), n);
+    const shared = face.normal.dot(n) < -.999 ? contact(face.vertices.map(v => v.point), outline, n) : 0;
+    const need = Math.max(MIN_CONTACT, Math.min(glueArea * .5, 400));
+    if (!best || shared > best.shared) best = { solid, shared, need };
+    if (shared >= need) break;
+  }
+  if (best.shared < best.need) {
+    throw new Error(`${spec.name} has only ${Math.round(best.shared)} mm² of gluing surface on its parent; give it a flat face against a large face of the parent.`);
+  }
+  return best.solid;
 }
 
 function directionOf(n) {

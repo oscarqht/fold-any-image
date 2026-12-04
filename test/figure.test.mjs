@@ -24,8 +24,8 @@ test('every shape folds from a net whose faces keep their true size',()=>{
 test('a mirrored pair is an exact reflection and both sides get their pieces',()=>{
   const kit=buildKit({title:'Pair',figure:{parts:[
     {name:'Body',shape:'cylinder',size:[50,60,40],color:'#777777'},
-    {name:'Arm',shape:'cylinder',segments:6,size:[12,30,12],color:'#777777',mirror:true,attach:{parent:0,side:'left',at:[0,.5],droop:60,lean:20}},
-    {name:'Hand',shape:'ball',segments:6,size:[12,10,12],color:'#222222',mirror:true,attach:{parent:1,side:'end'}},
+    {name:'Arm',shape:'box',size:[12,30,14],color:'#777777',mirror:true,attach:{parent:0,side:'left',at:[0,.5],mode:'flat',spin:-15}},
+    {name:'Hand',shape:'box',size:[13,12,15],color:'#222222',mirror:true,attach:{parent:1,side:'end'}},
   ]}});
   const points=name=>kit.parts.filter(p=>p.part.name.startsWith(name)).flatMap(p=>p.planes.flatMap(f=>f.points));
   for (const [left,right] of [['Left arm','Right arm'],['Left hand','Right hand']]) {
@@ -39,7 +39,7 @@ test('a mirrored pair is an exact reflection and both sides get their pieces',()
 });
 
 test('decals print on the faces that look at the viewer only',()=>{
-  const kit=buildKit({title:'Face',figure:{parts:[{name:'Head',shape:'ball',segments:10,size:[50,50,50],color:'#eeeeee',
+  const kit=buildKit({title:'Face',figure:{parts:[{name:'Head',shape:'ball',segments:8,size:[50,50,50],color:'#eeeeee',
     decals:[{shape:'oval',at:[.35,.6],size:[.12,.12],color:'#111111'},{shape:'oval',at:[.65,.6],size:[.12,.12],color:'#111111'}]}]}});
   const planes=kit.parts.flatMap(p=>p.planes);
   const marked=planes.filter(f=>f.marks.length);
@@ -55,4 +55,31 @@ test('a sloppy design is clamped into a buildable figure',()=>{
   assert.deepEqual(parts[1].attach.parent,0);
   const kit=buildKit({title:'Clamped',figure:{parts}});
   assert.ok(kit.parts.length>=3);
+});
+
+test('every part is glued flat to a face of its parent with a real gluing area',()=>{
+  const kit=buildKit({title:'Joints',figure:{parts:[
+    {name:'Body',shape:'cylinder',segments:8,size:[60,50,50],taper:[.8,.8],color:'#888888'},
+    {name:'Head',shape:'ball',size:[56,46,50],color:'#eeeeee',attach:{parent:0,side:'top'}},
+    {name:'Nose',shape:'ball',size:[22,14,18],color:'#dd8855',attach:{parent:1,side:'front',at:[0,-.2]}},
+    {name:'Arm',shape:'box',size:[14,34,16],color:'#888888',mirror:true,attach:{parent:0,side:'left',at:[0,.5],mode:'flat'}},
+  ]}});
+  const solids=new Map();
+  for (const p of kit.parts) {
+    const name=p.part.name.replace(/ \d+$/,'');
+    solids.set(name,[...(solids.get(name)??[]),...p.planes]);
+  }
+  // Each child has a face lying in a face of its parent, overlapping by a gluable area.
+  for (const [child,parent] of [['Head','Body'],['Nose','Head'],['Left arm','Body'],['Right arm','Body']]) {
+    const touching=solids.get(child).some(a=>solids.get(parent).some(b=>a.n.dot(b.n)<-.999 &&
+      Math.abs(a.n.dot(a.points[0])+b.n.dot(b.points[0]))<1e-6));
+    assert.ok(touching,`${child} lies flush on ${parent}`);
+  }
+});
+
+test('a part that would only touch at a point is refused',()=>{
+  assert.throws(()=>buildKit({title:'Point',figure:{parts:[
+    {name:'Base',shape:'cone',size:[40,40,40],color:'#888888'},
+    {name:'Block',shape:'box',size:[40,20,40],color:'#444444',attach:{parent:0,side:'top'}},
+  ]}}),/gluing surface/);
 });
