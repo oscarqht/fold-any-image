@@ -88,7 +88,7 @@ export function illustration(kit,part) {
     const points=face.points.map(p=>p.clone().applyMatrix4(s.world));
     const depth=points.reduce((sum,p)=>sum+p.dot(eye)/points.length,0);
     return {points:points.map(p=>({x:p.dot(across),y:-p.dot(upwards)})),depth,
-      marks:part.id===s.id && ('shell' in kit.plan || 'sculpture' in kit.plan) && !(photo && face.name==='front') ? face.marks.map(mark=>({color:mark.color,
+      marks:part.id===s.id && meshKit(kit.plan) && !(photo && face.name==='front') ? face.marks.map(mark=>({color:mark.color,
         points:mark.points.map(p=>p.clone().applyMatrix4(s.world)).map(p=>({x:p.dot(across),y:-p.dot(upwards)}))
       })) : [],
       color:part.id===s.id?face.color:'#e4e0eb',
@@ -106,7 +106,11 @@ export function illustration(kit,part) {
 }
 
 /** @param {Kit["parts"][number]} part */
+/** Kits whose pieces are unfolded meshes with numbered seams rather than legacy boxes. */
+export const meshKit = plan => 'shell' in plan || 'sculpture' in plan || 'figure' in plan;
+
 export function instruction(part, shell=false) {
+  if (part.part.attach) return `Glue the numbered tabs, then glue it onto the ${part.part.attach.toLowerCase()}.`;
   if (shell) return 'Glue tabs to matching seam numbers.';
   if (!part.part.mount) return 'Fold and close this part first.';
   const {part:parent,face}=part.part.mount;

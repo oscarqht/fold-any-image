@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { buildKit } from './src/geometry.mjs';
 import { renderPdf } from './src/pdf.mjs';
 import { paginate } from './src/print.mjs';
-import { planBlocks } from './src/blocks.mjs';
+import { planFigure } from './src/figure-plan.mjs';
 
 const jpegUrl=bytes=>'data:image/jpeg;base64,'+bytes.toString('base64');
 
@@ -79,9 +79,12 @@ async function vision(prompt,image,details) {
 
 const detectPrompt=`DETECT_SUBJECTS: Identify one to five distinct, clearly visible subjects, regardless of category. An animal, person, vehicle, plant, building, manufactured object or a recognizable landmark can all be subjects. Exclude incidental background. Return {"subjects":[{"label":"short unique name","box":[left,top,right,bottom]}]}. Box coordinates are fractions of the oriented photo from 0 to 1. Distinguish duplicate objects by position in the label. Return an empty array if the image has no clear subjects.`;
 
-const planPrompt=`BUILD_BLOCK_FIGURE: Describe the selected subject as a simple box-style paper figure: a few big rectangular blocks (like a paper toy) whose front faces get artwork printed from the photo. Return {"title":"short name","outline":[[x,y],...],"occluders":[[left,top,right,bottom],...],"blocks":[{"name":"Body","box":[left,top,right,bottom],"parent":-1,"side":"top","depth":300,"forward":0},...],"marks":[[x,y,width,height,"#rrggbb"],...]}.
-Use the entire source image as the 0–1000 grid (left=0, top=0) for every coordinate and size. outline: the subject's visible perimeter once, 16–40 points, ignoring anything that is not part of it. occluders: boxes around things in front of the subject that are not part of it, such as a hand holding it; [] if none.
-blocks: 3–9 blocks, biggest first. The first block is the main mass (a torso or main body) with parent -1. Every other block attaches to one earlier block (parent is that block's index) on one side: "top" (sits on it, e.g. a head on a body), "bottom" (hangs below it, e.g. legs under a standing body), "front" (sticks out toward the viewer, e.g. a snout on a head, arms held in front, seated feet pointing forward), "left" or "right" (sticks out sideways in the photo, e.g. ears, outstretched arms, a handle). box is the block's tight front-view extent in the photo. Keep each block within its parent's width or height where it attaches; a snout box must not cover the eyes. depth is the block's front-to-back thickness (for "front" blocks: how far it sticks out) in the same grid units as box widths. forward (-1..1) places top/bottom/left/right blocks toward the back (-1) or front (1) of their parent. Use separate blocks only for big recognizable masses (head, body, snout or nose, arms, legs or feet, ears, tail); fine detail is printed. marks: only small printed details such as eyes, as ellipse centers and sizes. Return only JSON.`;
+const planPrompt=`BUILD_PAPER_FIGURE: Design a cute, standardized paper-craft figure of the selected subject. First identify what the subject is (e.g. "plush proboscis monkey", "vintage camera", "lighthouse"). Then design an idealized, symmetric version of that kind of thing: do not copy the photo's pose, tilt, perspective, occlusions or a hand holding it; straighten it, make left and right limbs match, and keep its recognizable proportions, features and colors from the photo. Build it from a few simple solids that print and fold from paper.
+Return {"title":"short name","subject":"what it is","parts":[...]} with 4–14 parts (mirrored pairs count once). Each part: {"name","shape","size":[w,h,d],"color":"#rrggbb","colors":{"top"|"bottom"|"front"|"back"|"left"|"right":"#rrggbb"},"taper":[x,z],"segments":8,"decals":[...],"attach":{...},"mirror":true}.
+Shapes (all sizes in mm: w across, h along the part's own axis, d depth): "box"; "frustum" (box whose far end is scaled by taper [x,z], e.g. a tapered torso); "pyramid"; "wedge" (triangular ridge, e.g. a beak or roof); "cylinder" (segments 5–12 sided prism, taper scales the far end, e.g. a limb or round body); "cone"; "ball" (low-poly sphere or ellipsoid, e.g. a head, nose, paw). The figure should be about 110 mm tall, standing on the ground.
+The first part is the main body (no attach). Every other part has attach {"parent": index of an earlier part, "side": "top"|"bottom"|"front"|"back"|"left"|"right"|"end", "at":[a,b], "embed":0–0.6, "droop":deg, "lean":deg}. The part grows out of that side of its parent along the side's direction ("top" up, "front" toward the viewer, "left" to the viewer's left; "end" continues along the parent's own axis, e.g. a hand at the end of an arm or a paw at the end of a leg). at (-1..1) offsets it across the side: first along x (along z for left/right), then along y (along z for top/bottom; 1 = front). embed sinks it into a round parent by that fraction of its own length. droop (0–90) swings a left/right part's tip downward, e.g. arms hanging at 50–70; lean tips a part forward. Describe a pair only once, on the viewer's left side ("left"), with "mirror": true; the right one is generated. Children of a mirrored part should also be mirrored.
+Colors: sample the subject's real colors from the photo. color is the part's main color; colors overrides faces pointing that way (e.g. an orange cap: "top" on a head). decals are flat shapes printed on the part as seen from the front: {"shape":"oval"|"rect"|"diamond","at":[u,v],"size":[w,h],"color"} or {"shape":"poly","points":[[u,v],...],"color"}, where u,v run 0–1 across the part's front view (u right, v up). Use decals for eyes, face patches, bellies, paw pads, buttons, windows, stripes and other markings, and keep them symmetric.
+Return only JSON.`;
 
 const requireVision=(_,res,next)=>configured?next():res.status(503).json({error:'Photo generation needs a configured vision endpoint. You can still open any sample kit.'});
 api.post('/subjects',requireVision,upload.single('photo'),async(req,res)=>{
@@ -107,15 +110,15 @@ api.post('/generate',requireVision,upload.single('photo'),async(req,res)=>{
   let correction='';
   for (let attempt=0;attempt<2;attempt++) {
     try {
-      const plan=await vision(planPrompt,jpegUrl(image),`Selected subject: ${JSON.stringify(subject)}. The box uses fractions of the full photo; your outline and feature positions use the full 0–1000 photo grid.${correction}`);
-      const kit=await planBlocks(plan,image,subject);
+      const plan=await vision(planPrompt,jpegUrl(image),`Selected subject: ${JSON.stringify(subject)}. The box uses fractions of the full photo and only tells you which subject to design.${correction}`);
+      const kit=planFigure(plan,subject);
       paginate(kit,'a4');
       paginate(kit,'letter');
       return res.json({plan:kit.plan});
     } catch(err) {
       if (err instanceof RequestError && err.status!==422) throw err;
       if (process.env.NODE_ENV!=='production') console.warn('Sculpture plan rejected:',err.message);
-      correction=` The initial result did not pass validation: ${err.message.slice(0,200)} Return a corrected figure still aligned to the photo. Keep the blocks on the subject, each attached to an earlier block.`;
+      correction=` The initial result did not pass validation: ${err.message.slice(0,200)} Return a corrected figure still aligned to the photo. Keep 4–14 parts; every part after the first attaches to an earlier one.`;
     }
   }
   throw new RequestError(422,'Could not make a foldable kit for that subject. Try another angle or a simpler photo.');

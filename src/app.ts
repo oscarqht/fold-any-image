@@ -1,7 +1,7 @@
 import './style.css';
 import {buildKit} from './geometry.mjs';
 import {samples} from './samples.mjs';
-import {illustration,instruction,paginate,paperSizes,photoMatrix,shellArtwork} from './print.mjs';
+import {illustration,instruction,meshKit,paginate,paperSizes,photoMatrix,shellArtwork} from './print.mjs';
 import {PaperScene,type Kit,type Mode} from './scene';
 import {icon,logo} from './icons';
 
@@ -132,7 +132,7 @@ function renderDetails() {
   get('#details').innerHTML=`
     <div class="kit-overline"><span>${icon('box')} CURRENT KIT</span>${activeSample?'<span class="badge">Sample</span>':''}</div>
     <h2 class="kit-title">${esc(kit.plan.title)}</h2>
-    <div class="kit-meta"><span>${kit.parts.length} ${('shell' in kit.plan || 'sculpture' in kit.plan)?(kit.parts.length===1?'connected cutout':'connected cutouts'):(kit.parts.length===1?'paper part':'paper parts')}</span><i></i><span>${size} cm tall</span></div>
+    <div class="kit-meta"><span>${kit.parts.length} ${'figure' in kit.plan?(kit.parts.length===1?'paper piece':'paper pieces'):meshKit(kit.plan)?(kit.parts.length===1?'connected cutout':'connected cutouts'):(kit.parts.length===1?'paper part':'paper parts')}</span><i></i><span>${size} cm tall</span></div>
     <button class="primary print-action" data-action="open-print">${icon('printer')} Open print kit ${icon('arrow')}</button>`;
   app.querySelectorAll<HTMLButtonElement>('[data-sample]').forEach(button=>{
     button.setAttribute('aria-pressed',String(button.dataset.sample===activeSample));
@@ -142,7 +142,7 @@ function renderDetails() {
 function svgPoints(points:{x:number;y:number}[]) {return points.map(p=>p.x.toFixed(3)+','+p.y.toFixed(3)).join(' ');}
 function drawPrint() {
   const layout=paginate(kit,format);
-  const shell=('shell' in kit.plan || 'sculpture' in kit.plan);
+  const shell=meshKit(kit.plan);
   const total=layout.sheets.length+layout.guide.length;
   sheet=Math.min(sheet,total-1);
   const cutSheet=layout.sheets[sheet];
@@ -176,7 +176,7 @@ function drawPrint() {
       ${line([12,height-15,62,height-15])}<text x="12" y="${height-10}" class="sheet-name">50 mm scale check • Print at actual size (100%)</text>`
     : `<g class="sheet-key"><text x="12" y="32">Cut the solid lines. Score the dashed lines, then fold with color facing out.</text>
       <text x="12" y="38">Glue tabs behind the edge with a matching number.</text>
-      <text x="12" y="44">${'sculpture' in kit.plan?'Pre-fold each piece, then glue tabs to their matching numbers.':shell?'Start with the side walls, then close the shell.':'Match the A-labels to attach each part.'}</text></g>
+      <text x="12" y="44">${'figure' in kit.plan?'Fold each part, glue matching numbers, then join parts in order.':'sculpture' in kit.plan?'Pre-fold each piece, then glue tabs to their matching numbers.':shell?'Start with the side walls, then close the shell.':'Match the A-labels to attach each part.'}</text></g>
       ${layout.guide[sheet-layout.sheets.length].map((part,i)=>{
         const box=(width-24)/2-5;
         const x=12+(i%2)*(width-24)/2, y=51+Math.floor(i/2)*61;
@@ -206,7 +206,7 @@ function updateFoldLabels() {
   const scrub=get<HTMLInputElement>('#scrub');
   if (scrub && document.activeElement!==scrub) scrub.value=String(step+progress);
   get('#fold-step').textContent=`Step ${step+1} of ${kit.parts.length} · ${solid.part.name}`;
-  get('#fold-note').textContent=progress<.58?'Score the creases and fold the panels.':instruction(solid,('shell' in kit.plan || 'sculpture' in kit.plan));
+  get('#fold-note').textContent=progress<.58?'Score the creases and fold the panels.':instruction(solid,meshKit(kit.plan));
   get<HTMLButtonElement>('[data-action="prev"]').disabled=step===0&&progress===0;
   get<HTMLButtonElement>('[data-action="next"]').disabled=step===kit.parts.length-1&&progress===1;
   const play=get<HTMLButtonElement>('[data-action="play"]');

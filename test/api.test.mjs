@@ -11,7 +11,7 @@ import {paginate} from '../src/print.mjs';
 import {monkeyImage,shellFixtures} from './shell-fixtures.mjs';
 import sharp from 'sharp';
 
-test('uploaded animal, camera, landmark and plush monkey produce box-figure kits with printed photo artwork through the vision API',async(t)=>{
+test('uploaded animal, camera, landmark and plush monkey produce standardized, symmetric paper figures through the vision API',async(t)=>{
   const provider=await mockVision();
   const child=spawn(process.execPath,['server.mjs'],{
     env:{...process.env,NODE_ENV:'production',HOST:'127.0.0.1',PORT:'0',VISION_BASE_URL:provider.url,VISION_MODEL:'fixture-vision',VISION_API_KEY:'fixture-key'}
@@ -39,12 +39,13 @@ test('uploaded animal, camera, landmark and plush monkey produce box-figure kits
     assert.equal(plan.title,expected.title);
     assert.equal(plan.shell,undefined);
     assert.equal(plan.sculpture,undefined);
-    assert.equal(plan.parts.length,3,`${key} keeps its head, body and snout blocks`);
+    assert.equal(plan.figure.parts.length,5);
     const kit=buildKit(plan);
-    assert.ok(kit.size.z>20,`${key} needs real depth`);
-    assert.ok(kit.parts.slice(1).every(p=>p.part.mount));
-    // Photo artwork is printed on the faces that look at the viewer.
-    assert.ok(plan.parts.some(p=>p.marks.some(m=>m.shape==='poly')),`${key} carries printed artwork`);
+    assert.ok(Math.abs(kit.size.y-110)<4,`${key} is scaled to a standard height`);
+    const names=kit.parts.map(p=>p.part.name);
+    // Paired limbs are generated symmetrically from one description.
+    assert.ok(names.includes('Left arm') && names.includes('Right arm') && names.includes('Left paw') && names.includes('Right paw'),names.join());
+    assert.ok(kit.parts.some(p=>p.planes.some(f=>f.marks.length)),`${key} prints its decals`);
     for (const format of ['a4','letter']) {
       const response=await fetch(url+'/api/pdf',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({plan,format})});
       assert.equal(response.status,200);

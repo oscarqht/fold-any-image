@@ -442,7 +442,7 @@ function reserveInternalSeams(model,locations) {
 function layout(plan,model,forest,foldMatrices,placeLabels,cornerClearance,failure) {
   const locations=[],groups=[];
   for (const [i,group] of forest.entries()) {
-    const name=forest.length===1?plan.title:`${plan.sculpture?'Piece':'Shell'} ${i+1}`;
+    const name=forest.length===1?plan.title:plan.pieceName?`${plan.pieceName} ${i+1}`:`${plan.sculpture?'Piece':'Shell'} ${i+1}`;
     const result=prepareGroup(model,group,i+1,name,locations,foldMatrices);
     if (!result) return null;
     groups.push(result);
@@ -459,7 +459,7 @@ function layout(plan,model,forest,foldMatrices,placeLabels,cornerClearance,failu
       a.net.fold.push(line(a.p,a.q));
       continue;
     }
-    const label=String(++serial);
+    const label=(plan.labelPrefix??'')+String(++serial);
     // On detached caps, leave clearance for the next seam on both sides of
     // a pointed tip. A greedy full-width tab can starve the final rim edge.
     if (!fitTab(a,b,label,cornerClearance)) {
@@ -484,7 +484,12 @@ function layout(plan,model,forest,foldMatrices,placeLabels,cornerClearance,failu
 const printScale=parts=>Math.min(1,...parts.flatMap(({net:{bounds:b}})=>[186/(b.right-b.x),208/(b.bottom-b.y)]));
 
 function buildMeshParts(plan,foldMatrices,placeLabels) {
-  const model=sculptureTopology(plan.sculpture);
+  return unfoldMesh(sculptureTopology(plan.sculpture),plan,foldMatrices,placeLabels);
+}
+
+/** Unfold any closed mesh of convex facets into as few fitting pieces as possible.
+ * plan.title names a single piece; plan.pieceName and plan.labelPrefix are optional. */
+export function unfoldMesh(model,plan,foldMatrices,placeLabels) {
   // Mesh facets are convex; unlike a legacy concave cap, each is one tile.
   model.tileIds=model.planes.map(p=>[p.points.map((_,i)=>i)]);
   // Nearly flat saddles overlap by a hair once unfolded; paper absorbs that.
@@ -511,7 +516,7 @@ function buildMeshParts(plan,foldMatrices,placeLabels) {
       forest=splitTree(forest,...blocked);
     }
   }
-  if (!best) throw new Error('Cannot unfold sculpture with fitting tabs and readable seams. Simplify short edges or narrow facets.');
+  if (!best) throw new Error(`Cannot unfold ${plan.title} with fitting tabs and readable seams. Simplify short edges or narrow facets.`);
   return best;
 }
 

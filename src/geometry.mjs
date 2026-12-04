@@ -1,6 +1,7 @@
 import { buildShellParts, validateShell } from './shell.mjs';
 import { colorSculpture, validateSculptureMarks } from './sculpture-marks.mjs';
 import { validateSculpture } from './sculpture.mjs';
+import { buildFigureParts, validateFigure } from './figure.mjs';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 
 export const faces = ['bottom', 'top', 'front', 'right', 'back', 'left'];
@@ -24,6 +25,10 @@ export function validatePlan(input) {
   if (input && Object.hasOwn(input,'sculpture')) {
     if (!str(input.title,52)) throw new Error('The sculpture needs a title.');
     return {title:input.title.trim(),sculpture:{...validateSculpture(input.sculpture),marks:validateSculptureMarks(input.sculpture.marks)}};
+  }
+  if (input && Object.hasOwn(input,'figure')) {
+    if (!str(input.title,52)) throw new Error('The figure needs a title.');
+    return {title:input.title.trim(),figure:validateFigure(input.figure)};
   }
   if (input && Object.hasOwn(input,'shell')) {
     if (!str(input.title,52)) throw new Error('The shell needs a title.');
@@ -348,7 +353,8 @@ function assertAssemblyClear(solids) {
 
 export function buildKit(input) {
   const plan = validatePlan(input);
-  const parts=('shell' in plan || 'sculpture' in plan) ? buildShellParts(plan,foldMatrices,placeSeamLabels) : buildLegacyParts(plan);
+  const parts='figure' in plan ? buildFigureParts(plan,foldMatrices,placeSeamLabels) :
+    ('shell' in plan || 'sculpture' in plan) ? buildShellParts(plan,foldMatrices,placeSeamLabels) : buildLegacyParts(plan);
   if ('sculpture' in plan) colorSculpture(parts,plan.sculpture.marks);
   return measureKit(plan,parts);
 }

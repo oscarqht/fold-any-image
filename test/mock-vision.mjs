@@ -24,10 +24,14 @@ export async function mockVision({port=0,delay=0}={}) {
       monkey:[[462,350,.73,.24,'#d38b57'],[565,280,.47,.44,'#b7783f'],[462,576,.54,.40,'#f1d9a6'],[652,620,.41,.27],[340,772,.52,.23],[620,788,.50,.30]]}[key];
     const xs=outline.map(p=>p[0]),ys=outline.map(p=>p[1]);
     const [x0,y0,x1,y1]=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)],w=x1-x0,h=y1-y0,cx=(x0+x1)/2;
-    const blocks=[{name:'Body',box:[x0,y0+.4*h,x1,y1],parent:-1,side:'top',depth:.7*w},
-      {name:'Head',box:[x0+.15*w,y0,x1-.15*w,y0+.4*h],parent:0,side:'top',depth:.5*w,forward:.2},
-      {name:'Snout',box:[cx-.1*w,y0+.18*h,cx+.1*w,y0+.32*h],parent:1,side:'front',depth:.1*w}];
-    known.set('data:image/jpeg;base64,'+jpg.toString('base64'),{key,plan:{title:plan.title,outline,blocks,occluders:[],marks:key==='monkey'?[[400,295,36,40,'#322c26']]:[]}});
+    const parts=[
+      {name:'Body',shape:'cylinder',segments:8,size:[60,52,48],taper:[.8,.8],color,decals:[{shape:'oval',at:[.5,.45],size:[.6,.8],color:'#f2e4c6'}]},
+      {name:'Head',shape:'ball',segments:8,size:[56,48,48],color:'#f1ede4',colors:{top:color},attach:{parent:0,side:'top',embed:.12},
+        decals:[{shape:'oval',at:[.38,.58],size:[.1,.12],color:'#1d1a17'},{shape:'oval',at:[.62,.58],size:[.1,.12],color:'#1d1a17'}]},
+      {name:'Snout',shape:'ball',segments:6,size:[20,16,18],color:'#d98a5a',attach:{parent:1,side:'front',at:[0,-.3],embed:.3}},
+      {name:'Arm',shape:'cylinder',segments:6,size:[13,32,13],color,mirror:true,attach:{parent:0,side:'left',at:[0,.5],droop:60,lean:30}},
+      {name:'Paw',shape:'ball',segments:6,size:[13,10,13],color:'#2b2522',mirror:true,attach:{parent:3,side:'end',embed:.2}}];
+    known.set('data:image/jpeg;base64,'+jpg.toString('base64'),{key,outline,plan:{title:plan.title,subject:plan.title,parts}});
   }
   const calls=[];
   app.post('/v1/chat/completions',async(req,res)=>{
@@ -40,14 +44,14 @@ export async function mockVision({port=0,delay=0}={}) {
     if (delay) await new Promise(resolve=>setTimeout(resolve,delay));
     let result;
     if (select) {
-      const trace=photo.plan.outline;
+      const trace=photo.outline;
       const xs=trace.map(p=>p[0]/1000),ys=trace.map(p=>p[1]/1000);
       const detected={label:photo.plan.title,box:[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)]};
       result={subjects:photo.key==='fox'?[{label:'Foreground plants',box:[.02,.64,.32,.99]},detected]:[detected]};
     } else {
-      if (!supplied.includes(photo.plan.title) || !system.content.includes('BUILD_BLOCK_FIGURE')) return res.sendStatus(422);
+      if (!supplied.includes(photo.plan.title) || !system.content.includes('BUILD_PAPER_FIGURE')) return res.sendStatus(422);
       const tryInvalid=photo.key==='camera'&&!supplied.includes('initial result did not pass validation');
-      result=tryInvalid?{...photo.plan,blocks:[]} : photo.plan;
+      result=tryInvalid?{...photo.plan,parts:[]} : photo.plan;
     }
     res.json({choices:[{message:{content:JSON.stringify(result)}}]});
   });
