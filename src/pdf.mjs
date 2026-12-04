@@ -1,6 +1,6 @@
 import { PDFDocument, StandardFonts, rgb, pushGraphicsState, popGraphicsState, concatTransformationMatrix,
   moveTo, lineTo, closePath, clip, endPath } from 'pdf-lib';
-import { illustration, instruction, paginate, photoMatrix, shellArtwork } from './print.mjs';
+import { illustration, instruction, meshKit, paginate, photoMatrix, shellArtwork } from './print.mjs';
 
 const pt=72/25.4;
 const color=hex=>rgb(...[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255));
@@ -10,7 +10,7 @@ const white=color('#ffffff');
 const safe=value=>String(value).normalize('NFKD').replace(/\p{M}/gu,'').replace(/[^ -~]/g,'?');
 
 export async function renderPdf(kit,format) {
-  const shell=('shell' in kit.plan || 'sculpture' in kit.plan);
+  const shell=meshKit(kit.plan);
   const {width,height,scale,sheets,guide}=paginate(kit,format);
   const pdf=await PDFDocument.create();
   pdf.setTitle(`${kit.plan.title} - Foldform paper kit`);
@@ -88,7 +88,7 @@ export async function renderPdf(kit,format) {
       const start=31;
       text('Cut solid lines. Score dashed lines with a ruler, then fold with color facing out.',12,start,3.1);
       text(shell?'Glue tabs behind the edge with the matching number.':'Glue tabs behind the edge with the matching number. Close each part before joining.',12,start+6,3.1);
-      text('sculpture' in kit.plan?'Pre-fold each piece, then glue tabs to their matching numbers.':shell?'Start with the side walls, then close the shell.':'Match the A-labels on touching faces. Let the glue dry before adding the next part.',12,start+12,3.1);
+      text('figure' in kit.plan?'Fold each part and glue tabs to matching numbers, then join the parts in order.':'sculpture' in kit.plan?'Pre-fold each piece, then glue tabs to their matching numbers.':shell?'Start with the side walls, then close the shell.':'Match the A-labels on touching faces. Let the glue dry before adding the next part.',12,start+12,3.1);
       for (const [j,part] of guide[i-sheets.length].entries()) {
         const x=12+(j%2)*(width-24)/2, y=51+Math.floor(j/2)*61;
         const box=(width-24)/2-5;
