@@ -117,11 +117,12 @@ export class PaperScene {
         panel.castShadow=true;
         panel.receiveShadow=true;
         face.add(panel);
+        // Creases read as the bright edge of folded card, as on a real model.
         const outline=new T.LineLoop(new T.BufferGeometry().setFromPoints(plane.points),
-          new T.LineBasicMaterial({color:'#685064',transparent:true,opacity:.23}));
+          new T.LineBasicMaterial({color:'#fffaf0',transparent:true,opacity:.6}));
         face.add(outline);
         if (!artwork) for (const [index,mark] of plane.marks.entries()) {
-          face.add(this.polygon(mark.points.map(p=>p.clone().addScaledVector(plane.n,.025+index*.015)),mark.color));
+          face.add(this.polygon(mark.points.map(p=>p.clone().addScaledVector(plane.n,.025+index*.004)),mark.color,plane.n));
         }
         group.add(face);
         return face;
@@ -162,8 +163,10 @@ export class PaperScene {
       map.colorSpace=T.SRGBColorSpace;
       return new T.Mesh(geometry,new T.MeshBasicMaterial({map,side:T.DoubleSide}));
     }
+    // Matte card stock: flat-shaded panels, no sheen.
     return new T.Mesh(geometry,new T.MeshStandardMaterial({
-      color,roughness:1,side:T.DoubleSide,
+      color,roughness:1,metalness:0,flatShading:true,side:T.DoubleSide,
+      polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1,
     }));
   }
 
