@@ -147,10 +147,16 @@ dialog::backdrop{background:#2b184969}
 dialog h2{font-size:21px;letter-spacing:-.04em;padding-right:30px}
 dialog ol{padding-left:19px;margin:16px 0 3px;display:grid;gap:11px;font-size:13px;line-height:1.55;color:#60536d}
 dialog .close{position:absolute;right:14px;top:14px}
+@media (width > 800px){
+  #app{display:flex;flex-direction:column;min-height:100dvh}
+  main{display:flex;flex-direction:column;flex:1 0 auto;width:100%;margin:0 auto}
+  .workspace{flex:1 0 auto}
+}
 @media(min-width:1450px){.stage{min-height:410px}}
 @media(max-width:1040px){.header-inner,main{padding:0 30px}.workspace{grid-template-columns:260px minmax(0,1fr)}.sidebar{padding:17px}}
 @media(max-width:800px){.header-inner,main{padding:0 20px}.hero{align-items:flex-start;flex-direction:column;padding:25px 0 21px;gap:12px}.workspace{grid-template-columns:1fr}.sidebar{min-height:0;display:grid;grid-template-columns:1.2fr 1fr;gap:15px}.side-divider{display:none}.sidebar #details{align-self:stretch}.stage{min-height:420px}.viewer{min-height:0}.photo-frame img{max-height:115px}}
 @media(max-width:515px){.header-inner,main{padding:0 13px}.header-inner{height:52px}.help{font-size:11px}.hero p{font-size:12px}.hero h1{font-size:51px}.sidebar{grid-template-columns:1fr;gap:0;padding:13px}.side-divider{display:block;margin:15px 0}.dropzone{min-height:100px;margin-top:10px}.kit-title{font-size:20px}.stage{min-height:320px}.viewer-head{padding-left:10px}.viewer-title{font-size:10px}.tabs button{padding:6px;font-size:9px}.tabs button svg{width:11px;height:11px}.sample-grid{grid-template-columns:1fr;gap:7px}.sample{height:54px}.sample img{height:41px;width:49px}.fold-note{display:none!important}.viewer-foot{padding:7px 10px}.viewer-foot>span{font-size:9px}.viewer-foot .sequence-link{font-size:9px}#print{min-height:0;grid-template-columns:minmax(115px,143px) 1fr;gap:8px;padding:9px}.print-options{padding:8px}.print-options .panel-icon{display:none}}
+@media(max-width:515px){.viewer-head,.viewer-foot{flex-wrap:wrap}}
 .sheet .join{stroke:#79519f;stroke-width:.24;stroke-dasharray:.32 .74}
 .examples{padding-bottom:27px}
 
