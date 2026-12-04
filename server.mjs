@@ -74,10 +74,10 @@ async function vision(prompt,image,details) {
   }
 }
 
-const detectPrompt=`DETECT_SUBJECTS: Identify one to five distinct, visibly present foreground subjects suitable for a small stylized paper model. Exclude scenery unless it is the main recognizable subject. Return {"subjects":[{"label":"short unique name","box":[left,top,right,bottom]}]}. Box coordinates are fractions of the oriented photo from 0 to 1. Distinguish duplicate objects by position in the label. Return an empty array if the image has no clear subjects.`;
+const detectPrompt=`DETECT_SUBJECTS: Identify one to five distinct, clearly visible subjects, regardless of category. An animal, person, vehicle, plant, building, manufactured object or a recognizable landmark can all be subjects. Exclude incidental background. Return {"subjects":[{"label":"short unique name","box":[left,top,right,bottom]}]}. Box coordinates are fractions of the oriented photo from 0 to 1. Distinguish duplicate objects by position in the label. Return an empty array if the image has no clear subjects.`;
 
-const planPrompt=`BUILD_PAPER_PLAN: Design ONE selected subject as a recognizable stylized 3D paper toy, using closed rectangular frusta, including approximate hidden surfaces. Copy recognizable colors, silhouette and markings from the photo. A box is a frustum with taper [1,1]. Use the smallest number of pieces that captures its silhouette. Return {"title":"...","parts":[{"name":"...","size":[width,height,depth],"color":"#rrggbb","taper":[topWidthRatio,topDepthRatio],"shift":[topXFraction,topZFraction],"colors":{"front":"#rrggbb"},"marks":[{"face":"front","shape":"oval","color":"#rrggbb","at":[0.5,0.6],"size":[0.2,0.2]}],"mount":{"part":1,"face":"top","at":[0,0],"turn":0}}]}.
-Use 1–20 parts, dimensions 5–125 millimeters, title max 52 and name max 32 characters. Top taper ratios .08–1.6; top shifts -0.65 to 0.65 of base size; zero by default. Width is X, height is Y, depth is Z. Positive Z is the front. Root has no mount. Every other part attaches its ENTIRE rectangular bottom (width by depth) flush to an earlier part's named face, supporting top, bottom, front, back, left and right. The base must fit fully on the actual receiving face. Avoid overlapping siblings and intersecting other parts. Offset at ranges [-1,1] on that face; top axes +X,-Z, bottom axes +X,+Z; front axes +X,up; back axes -X,up. Use separated offsets for repeated parts such as paws. Mounting to the front points the child's top forward; chassis appendages can use side faces. Keep base widths and depths shorter than receiving faces. For a pet, a long box body can have paws mounted underneath, head on top near its front, and raised ears on the head. For a lighthouse, use bands stacked from broad base toward roof. Details like eyes, windows and stripes can be printed marks, using shape oval, rect or diamond with whole marks within 0..1. Vertical faces use coordinates left-to-right from outside and bottom-to-top. Use hex colors and omit optional fields when unneeded. Every part must be large enough to close with glue tabs.`;
+const planPrompt=`BUILD_CONNECTED_SHELL: Build a low-poly paper sculpture of the selected subject. Do not choose from templates or split it into boxes. Return exactly {"title":"...","shell":{"outline":[[x,y],...],"depth":18,"color":"#rrggbb","marks":[{"shape":"oval","color":"#rrggbb","at":[0.5,0.65],"size":[0.15,0.1]}]}}.
+Use the dominant view that makes the subject recognizable. Draw one continuous, non-self-intersecting outer boundary, in order, around the entire subject (not around the selected box); never repeat the first vertex. Use 3–24 vertices, x right and y UP, with coordinates in millimeters. Aim for its longest dimension to be 55–85 mm. Preserve proportions and 2–4 distinctive profile features (e.g. ears, a handle, petals, a roofline), but exaggerate very thin projections, bridge disconnected details, and keep each edge at least 5 mm long. Avoid sharp notches and narrow gaps that leave no room for paper tabs. Geometry will add side walls and infer an unmarked back at your estimated depth in mm (typically 8–22 mm). The artwork on the front is important: use up to 12 oval, rect or diamond marks for eyes, patches, windows, etc. Marks use fractions of the outline bounding box, with y up and at marking the center; keep them within the silhouette. Paint broad color patches before small details. Use the photo’s colors, and keep the title under 52 characters.`;
 
 const requireVision=(_,res,next)=>configured?next():res.status(503).json({error:'Photo generation needs a configured vision endpoint. You can still open any sample kit.'});
 api.post('/subjects',requireVision,upload.single('photo'),async(req,res)=>{
@@ -104,13 +104,14 @@ api.post('/generate',requireVision,upload.single('photo'),async(req,res)=>{
   for (let attempt=0;attempt<2;attempt++) {
     try {
       const plan=await vision(planPrompt,image,`Selected subject: ${JSON.stringify(subject)}.${correction}`);
+      if (!plan?.shell) throw new Error('Return a shell with an outline, not a parts list.');
       const kit=buildKit(plan);
       paginate(kit,'a4');
       paginate(kit,'letter');
       return res.json({plan:kit.plan});
     } catch(err) {
       if (err instanceof RequestError && err.status!==422) throw err;
-      correction=` The initial result did not pass validation: ${err.message.slice(0,200)} Simplify the surfaces and use smaller attachment footprints, then return a complete corrected plan.`;
+      correction=` The initial result did not pass validation: ${err.message.slice(0,200)} Return a complete corrected shell. Keep the most distinctive outline and printed marks; use fewer, longer edges, soften deep notches and reduce the depth if needed.`;
     }
   }
   throw new RequestError(422,'Could not make a foldable kit for that subject. Try another angle or a simpler photo.');

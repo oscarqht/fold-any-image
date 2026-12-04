@@ -1,4 +1,5 @@
-import { Matrix4, Vector3 } from 'three';
+import { buildShellParts, validateShell } from './shell.mjs';
+import { Matrix4, Quaternion, Vector3 } from 'three';
 
 export const faces = ['bottom', 'top', 'front', 'right', 'back', 'left'];
 const rings = [[0,1,2,3], [7,6,5,4], [3,2,6,7], [2,1,5,6], [1,0,4,5], [0,3,7,4]];
@@ -17,8 +18,16 @@ const str = (s,max) => typeof s === 'string' && s.trim().length > 0 && s.length 
 const hex = s => typeof s === 'string' && /^#[a-f0-9]{6}$/i.test(s);
 const pair = (p,min,max) => Array.isArray(p) && p.length === 2 && p.every(n => num(n,min,max));
 
-/** @returns {Plan} */
 export function validatePlan(input) {
+  if (input && Object.hasOwn(input,'shell')) {
+    if (!str(input.title,52)) throw new Error('The shell needs a title.');
+    return {title:input.title.trim(),shell:validateShell(input.shell)};
+  }
+  return validateParts(input);
+}
+
+/** @returns {Plan} */
+function validateParts(input) {
   if (!input || !str(input.title,52) || !Array.isArray(input.parts) || !num(input.parts.length,1,20)) {
     throw new Error('The plan needs a title and 1–20 paper parts.');
   }
@@ -107,6 +116,11 @@ function solids(part) {
 
 export function foldMatrices(solid, progress) {
   const matrices = solid.planes.map(() => new Matrix4());
+  if (solid.rootFlat && progress !== 1) {
+    const {rotation,height} = solid.rootFlat;
+    matrices[solid.order[0]].makeRotationFromQuaternion(new Quaternion().slerp(rotation,1-progress))
+      .setPosition(0,-height*(1-progress),0);
+  }
   for (const i of solid.order.slice(1)) {
     const {parent,pivot,axis,angle} = solid.hinges[i];
     const hinge = new Matrix4().makeRotationAxis(axis,angle*(1-progress));
@@ -225,7 +239,7 @@ function layoutNet(solid) {
   /** @type {number[][]} */ const cut = [];
   /** @type {number[][]} */ const fold = [];
   /** @type {Point[][]} */ const tabs = [];
-  /** @type {{face:number,points:Vector3[],pivot:Vector3,axis:Vector3,angle:number}[]} */ const tabHinges = [];
+  /** @type {{face:number,points:Vector3[],pivot:Vector3,axis:Vector3,angle:number,receiving?:number,receivingPart?:number}[]} */ const tabHinges = [];
   const seams = [];
   let seam = 0;
   for (const pair of solid.edges.values()) {
@@ -316,13 +330,23 @@ function assertAssemblyClear(solids) {
 
 export function buildKit(input) {
   const plan = validatePlan(input);
+  const parts='shell' in plan ? buildShellParts(plan,foldMatrices,placeSeamLabels) : buildLegacyParts(plan);
+  return measureKit(plan,parts);
+}
+
+/** @param {Plan} plan */
+function buildLegacyParts(plan) {
   const solids=plan.parts.map((spec,i)=>createSolid(spec,i+1));
   for (const solid of solids) {
     const mount=solid.part.mount;
     if (mount) mountPart(solid,solids[mount.part-1]);
   }
   assertAssemblyClear(solids);
-  const parts=solids.map(solid=>({...solid,net:layoutNet(solid)}));
+  return solids.map(solid=>({...solid,net:layoutNet(solid)}));
+}
+
+/** @param {ReturnType<typeof validatePlan>} plan @param {ReturnType<typeof buildLegacyParts>} parts */
+function measureKit(plan,parts) {
   const points=parts.flatMap(s=>s.planes.flatMap(f=>f.points.map(p=>p.clone().applyMatrix4(s.world))));
   const min=v(...['x','y','z'].map(k=>Math.min(...points.map(p=>p[k]))));
   const max=v(...['x','y','z'].map(k=>Math.max(...points.map(p=>p[k]))));

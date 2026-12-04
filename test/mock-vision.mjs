@@ -2,17 +2,18 @@ import express from 'express';
 import sharp from 'sharp';
 import {readFile} from 'node:fs/promises';
 import {samples} from '../src/samples.mjs';
+import {monkeyImage,shellFixtures} from './shell-fixtures.mjs';
 
 export async function mockVision({port=0,delay=0}={}) {
   const app=express();
   app.use(express.json({limit:'5mb'}));
   const known=new Map();
-  for (const [key,sample] of Object.entries(samples)) {
-    const data=await readFile(new URL('../public/'+sample.image,import.meta.url));
+  for (const [key,plan] of Object.entries(shellFixtures)) {
+    const data=key==='monkey'?await sharp(monkeyImage).png().toBuffer():await readFile(new URL('../public/'+samples[key].image,import.meta.url));
     const jpg=await sharp(data,{limitInputPixels:30_000_000}).rotate()
       .resize({width:1440,height:1440,fit:'inside',withoutEnlargement:true}).flatten({background:'#ffffff'})
       .jpeg({quality:87}).toBuffer();
-    known.set('data:image/jpeg;base64,'+jpg.toString('base64'),{key,plan:sample.plan});
+    known.set('data:image/jpeg;base64,'+jpg.toString('base64'),{key,plan});
   }
   const calls=[];
   app.post('/v1/chat/completions',async(req,res)=>{
@@ -28,9 +29,9 @@ export async function mockVision({port=0,delay=0}={}) {
       const detected={label:photo.plan.title,box:[.09,.10,.92,.9]};
       result={subjects:photo.key==='fox'?[{label:'Foreground plants',box:[.02,.64,.32,.99]},detected]:[detected]};
     } else {
-      if (!supplied.includes(photo.plan.title)) return res.sendStatus(422);
+      if (!supplied.includes(photo.plan.title) || !system.content.includes('BUILD_CONNECTED_SHELL')) return res.sendStatus(422);
       const tryInvalid=photo.key==='camera'&&!supplied.includes('initial result did not pass validation');
-      result=tryInvalid?{title:photo.plan.title,parts:[]} : photo.plan;
+      result=tryInvalid?{title:photo.plan.title,shell:{...photo.plan.shell,outline:[[0,0],[20,20],[0,20],[20,0]]}} : photo.plan;
     }
     res.json({choices:[{message:{content:JSON.stringify(result)}}]});
   });

@@ -9,6 +9,7 @@ const white=color('#ffffff');
 const safe=value=>String(value).normalize('NFKD').replace(/\p{M}/gu,'').replace(/[^ -~]/g,'?');
 
 export async function renderPdf(kit,format) {
+  const shell='shell' in kit.plan;
   const {width,height,scale,sheets,guide}=paginate(kit,format);
   const pdf=await PDFDocument.create();
   pdf.setTitle(`${kit.plan.title} - Foldform paper kit`);
@@ -48,7 +49,7 @@ export async function renderPdf(kit,format) {
       line([41,31,51,31],'fold'); text('Score and fold',54,32,3);
       polygon([{x:0,y:3},{x:2,y:0},{x:8,y:0},{x:10,y:3}],'#e5dcef',94,28);
       text('Glue tab',107,32,3);
-      line([128,31,138,31],'join'); text('Join outline',141,32,3);
+      if (!shell) { line([128,31,138,31],'join'); text('Join outline',141,32,3); }
       for (const {part,x,y,tx,ty,w} of sheets[i]) {
         text(`${part.id}. ${part.part.name}`,x,y+4,2.8,{bold:true,width:Math.max(w,15)});
         const t=([a,b,c,d])=>[tx+a*scale,ty+b*scale,tx+c*scale,ty+d*scale];
@@ -74,15 +75,15 @@ export async function renderPdf(kit,format) {
     } else {
       const start=31;
       text('Cut solid lines. Score dashed lines with a ruler, then fold with color facing out.',12,start,3.1);
-      text('Glue tabs behind the edge with the matching number. Close each part before joining.',12,start+6,3.1);
-      text('Match the A-labels on touching faces. Let the glue dry before adding the next part.',12,start+12,3.1);
+      text(shell?'Glue tabs behind the edge with the matching number.':'Glue tabs behind the edge with the matching number. Close each part before joining.',12,start+6,3.1);
+      text(shell?'Start with the side walls, then close the shell.':'Match the A-labels on touching faces. Let the glue dry before adding the next part.',12,start+12,3.1);
       for (const [j,part] of guide[i-sheets.length].entries()) {
         const x=12+(j%2)*(width-24)/2, y=51+Math.floor(j/2)*61;
         const box=(width-24)/2-5;
         polygon([{x:0,y:0},{x:box,y:0},{x:box,y:52},{x:0,y:52}],'#f5f0f9',x,y);
-        for (const face of illustration(kit,part)) polygon(face.points,face.color,x+box/2-22,y+3,1,soft);
+        for (const face of illustration(kit,part)) polygon(face.points,face.color,x+box/2-22,y+3,1,face.mark?undefined:soft);
         text(`${part.id}. ${part.part.name}`,x+4,y+36,3.5,{bold:true,width:box-8});
-        text(instruction(part),x+4,y+44,2.85,{width:box-8});
+        text(instruction(part,shell),x+4,y+44,2.85,{width:box-8});
       }
     }
     const footer=`${format==='a4'?'A4':'US LETTER'}  /  ${i+1} OF ${total}`;

@@ -24,7 +24,7 @@ For custom photos, set these variables in the server's environment or the local 
 
 The server sends a resized JPEG to the configured provider for subject detection and again for model planning. Images are processed in memory. The API key is read by the server and the browser receives only a flag indicating whether vision is configured.
 
-The model is a stylized approximation built from connected boxes and tapered pieces with printed markings. Hidden surfaces are inferred from the selected photo. The server checks that parts fit together, that their printable faces and tabs do not overlap, and that they fit on both supported page sizes. Complex photos may need a simpler angle or composition.
+Custom photo kits use the selected subject’s outline, an estimated depth, and printed details. They do not require a preset object type. The front follows the recognizable profile; side walls and a simple back approximate surfaces the photo cannot show. Foldform tries a single connected cutout first and can use a few larger cutouts when one is impractical. Small markings are printed on the shell. The server validates the fold pattern before showing it or exporting an A4 or US Letter PDF. Subjects with thin projections, holes, or heavily obscured features may be simplified or need a different view. Existing sample kits retain their original designs.
 
 ## Print and assemble
 

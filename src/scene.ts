@@ -109,7 +109,7 @@ export class PaperScene {
       const faces=solid.planes.map(plane=>{
         const face=new T.Group();
         face.matrixAutoUpdate=false;
-        const panel=this.polygon(plane.points,plane.color);
+        const panel=this.polygon(plane.points,plane.color,plane.n);
         panel.castShadow=true;
         panel.receiveShadow=true;
         face.add(panel);
@@ -134,9 +134,22 @@ export class PaperScene {
     this.reset();
   }
 
-  private polygon(points:T.Vector3[],color:string) {
+  private polygon(points:T.Vector3[],color:string,normal?:T.Vector3) {
     const geometry=new T.BufferGeometry().setFromPoints(points);
-    geometry.setIndex(points.slice(2).flatMap((_,i)=>[0,i+1,i+2]));
+    if (normal) {
+      // Project to the face's own plane so concave silhouettes do not fill in
+      // the spaces between ears, legs, or other profile features.
+      const u=points[1].clone().sub(points[0]).normalize();
+      const v=normal.clone().cross(u);
+      const contour=points.map(point=>new T.Vector2(point.dot(u),point.dot(v)));
+      const triangles=T.ShapeUtils.triangulateShape(contour,[]);
+      geometry.setIndex(triangles.flatMap(([a,b,c])=>{
+        const edge=contour[b].clone().sub(contour[a]);
+        return edge.cross(contour[c].clone().sub(contour[a]))>0?[a,b,c]:[a,c,b];
+      }));
+    } else {
+      geometry.setIndex(points.slice(2).flatMap((_,i)=>[0,i+1,i+2]));
+    }
     geometry.computeVertexNormals();
     return new T.Mesh(geometry,new T.MeshStandardMaterial({
       color,roughness:1,side:T.DoubleSide,
