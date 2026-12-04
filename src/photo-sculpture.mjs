@@ -109,7 +109,7 @@ export async function planSculpture(response, image, subject) {
   }
   const occluders = (Array.isArray(response.sculpture.occluders) ? response.sculpture.occluders : []).slice(0, 4)
     .filter(o => Array.isArray(o) && o.length === 4 && o.every(n => finite(n) && n >= 0 && n <= 1000) && o[2] > o[0] && o[3] > o[1]);
-  const read = await readSubject(image, outline, { occluders });
+  const read = await readSubject(image, outline, { occluders, colors: 6 });
   const { width, height } = read;
   const vision = outline.map(([x, y]) => [x * width / 1000, y * height / 1000]);
   // Trust the pixel silhouette only when it agrees with the vision outline.
@@ -134,10 +134,11 @@ export async function planSculpture(response, image, subject) {
   const d = finite(depth) ? cap(depth, 40, 85) : 60;
 
   let last;
-  for (const [rimBudget, edge, spacing] of [[36, 5, 14], [30, 6, 16], [24, 7, 18]]) {
+  // Papercraft reads as a few large flat panels: keep the mesh coarse.
+  for (const [rimBudget, edge, spacing] of [[28, 6, 20], [24, 7, 23], [20, 8, 26]]) {
     const hull = simplify(rim, rimBudget, edge);
-    const { paint, main, anchors } = paintMap(read, toPhoto, hull, 2.5);
-    const { features } = inflate({ outline: hull, bumps: bumps.filter(q => clearance(q.at, hull) > 2), depth: d, spacing, anchors });
+    const { paint, main } = paintMap(read, toPhoto, hull, 2.5);
+    const { features } = inflate({ outline: hull, bumps: bumps.filter(q => clearance(q.at, hull) > 2), depth: d, spacing });
     const boundsX = hull.map(p => p[0]);
     const ox = (Math.min(...boundsX) + Math.max(...boundsX)) / 2, oy = Math.min(...hull.map(p => p[1]));
     const shiftedInk = ink.filter(([x, y]) => clearance([x, y], hull) > 1).map(([x, y, ...rest]) => [x - ox, y - oy, ...rest]);

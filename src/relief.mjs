@@ -50,7 +50,7 @@ export function inflate({ outline, bumps, depth, spacing = 11, seed = 7, anchors
     let s = spacing;
     for (const b of bumps) {
       const d = dist(p, b.at);
-      if (b.radius <= 16 && d < b.radius * 1.4) s = Math.min(s, Math.max(spacing * .7, b.radius * .75));
+      if (b.radius <= 16 && d < b.radius * 1.3) s = Math.min(s, Math.max(spacing * .8, b.radius * .95));
     }
     return s;
   };
@@ -65,8 +65,8 @@ export function inflate({ outline, bumps, depth, spacing = 11, seed = 7, anchors
   }
   for (const [n, b] of sorted.entries()) {
     if (Math.abs(b.lift) < .06 || b.radius < 6 || b.radius > 16) continue;
-    for (const [k, t] of [[0, .55], [1, .97]]) {
-      const r = b.radius * t, count = Math.max(5, Math.min(9, Math.round(2 * Math.PI * r / (spacing * .62))));
+    for (const [k, t] of [[1, .97]]) {
+      const r = b.radius * t, count = Math.max(4, Math.min(6, Math.round(2 * Math.PI * r / (spacing * .62))));
       for (let i = 0; i < count; i++) {
         const a = 2 * Math.PI * (i + k * .5 + n * .13) / count;
         const p = [b.at[0] + Math.cos(a) * r, b.at[1] + Math.sin(a) * r];

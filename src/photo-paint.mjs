@@ -215,7 +215,7 @@ export async function readSubject(image, outline, { colors = 7, occluders = [] }
       const d = chroma * 1.6 + dl * .55 - (small ? 30 : 0);
       if (d < gap) { gap = d; best = [a, b]; }
     }
-    if (best && gap < 13) {
+    if (best && gap < 18) {
       const [a, b] = best, wa = mean[a][3], wb = mean[b][3];
       mean[a] = [0, 1, 2].map(i => (mean[a][i] * wa + mean[b][i] * wb) / (wa + wb)).concat(wa + wb);
       root[b] = a; mean[b] = null; changed = true;
