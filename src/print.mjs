@@ -6,7 +6,7 @@ export const paperSizes = {a4:[210,297],letter:[215.9,279.4]};
 // Only inline JPEGs from validated plans may reach an image loader or SVG href.
 /** @param {Kit} kit */
 export function shellArtwork(kit) {
-  const uri=kit.plan.shell?.artwork;
+  const uri='shell' in kit.plan ? kit.plan.shell.artwork : null;
   return typeof uri==='string' && uri.length<=340000 &&
     /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(uri) ? uri : null;
 }
@@ -88,7 +88,7 @@ export function illustration(kit,part) {
     const points=face.points.map(p=>p.clone().applyMatrix4(s.world));
     const depth=points.reduce((sum,p)=>sum+p.dot(eye)/points.length,0);
     return {points:points.map(p=>({x:p.dot(across),y:-p.dot(upwards)})),depth,
-      marks:part.id===s.id && 'shell' in kit.plan && !(photo && face.name==='front') ? face.marks.map(mark=>({color:mark.color,
+      marks:part.id===s.id && ('shell' in kit.plan || 'sculpture' in kit.plan) && !(photo && face.name==='front') ? face.marks.map(mark=>({color:mark.color,
         points:mark.points.map(p=>p.clone().applyMatrix4(s.world)).map(p=>({x:p.dot(across),y:-p.dot(upwards)}))
       })) : [],
       color:part.id===s.id?face.color:'#e4e0eb',

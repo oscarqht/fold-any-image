@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {ShapeUtils, Vector2, Vector3} from 'three';
 import {buildKit,foldMatrices} from '../src/geometry.mjs';
 import {illustration,paginate} from '../src/print.mjs';
+import {sculptureTopology} from '../src/sculpture.mjs';
 import {shellFixtures} from './shell-fixtures.mjs';
 
 const triangulate=polygon=>ShapeUtils.triangulateShape(polygon.map(({x,y})=>new Vector2(x,y)),[])
@@ -14,11 +15,25 @@ const interiorsOverlap=(a,b)=>[a,b].every(t=>t.every((p,i)=>{
   return Math.min(Math.max(...u),Math.max(...v))-Math.max(Math.min(...u),Math.min(...v))>1e-6;
 }));
 
-for (const [key,plan] of Object.entries(shellFixtures)) {
-  test(`${key} shell keeps shared folds, paired seams and non-overlapping paper`,()=>{
+const sculpture={title:'Faceted toy',sculpture:{color:'#786e65',depth:53,
+  outline:[[0,0],[32,2],[41,22],[33,38],[36,58],[22,73],[2,72],[-18,57],[-12,34],[-25,10]],
+  features:[[5,56,23,-21,'#d59152'],[17,48,31,-12,'#d1774b'],[7,27,19,-22,'#f6e3c5'],[18,14,22,-11]],
+  marks:[[-6,55,4,6,'#211b20']]}};
+for (const [key,plan] of Object.entries({...shellFixtures,sculpture})) {
+  test(`${key} keeps shared folds, paired seams and non-overlapping paper`,()=>{
     const kit=buildKit(plan);
     assert.deepEqual(buildKit(kit.plan).parts.map(p=>p.net.faces),kit.parts.map(p=>p.net.faces));
     if (key==='monkey') assert.equal(kit.parts.length,2);
+    if ('sculpture' in plan) {
+      const mesh=sculptureTopology(kit.plan.sculpture);
+      assert.equal(kit.parts.flatMap(p=>p.planes).length,mesh.planes.length);
+      assert.ok(mesh.planes.every(p=>p.points.length===3));
+      assert.ok(mesh.planes.some(p=>p.center.z>15)&&mesh.planes.some(p=>p.center.z<-9));
+      assert.ok([...mesh.edges.values()].every(pair=>pair.length===2));
+      const volume=mesh.planes.reduce((v,{points:[a,b,c]})=>v+a.dot(b.clone().cross(c))/6,0);
+      assert.ok(volume>30000);
+      assert.ok(kit.parts.some(p=>p.net.faces.some(f=>f.marks.length)));
+    }
     const labels=new Map();
     for (const part of kit.parts) {
       assert.equal(part.order.length,part.planes.length);

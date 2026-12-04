@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { buildKit } from './src/geometry.mjs';
 import { renderPdf } from './src/pdf.mjs';
 import { paginate } from './src/print.mjs';
-import { photoShell } from './src/photo-shell.mjs';
+import { planSculpture } from './src/photo-sculpture.mjs';
 
 const jpegUrl=bytes=>'data:image/jpeg;base64,'+bytes.toString('base64');
 
@@ -79,8 +79,8 @@ async function vision(prompt,image,details) {
 
 const detectPrompt=`DETECT_SUBJECTS: Identify one to five distinct, clearly visible subjects, regardless of category. An animal, person, vehicle, plant, building, manufactured object or a recognizable landmark can all be subjects. Exclude incidental background. Return {"subjects":[{"label":"short unique name","box":[left,top,right,bottom]}]}. Box coordinates are fractions of the oriented photo from 0 to 1. Distinguish duplicate objects by position in the label. Return an empty array if the image has no clear subjects.`;
 
-const planPrompt=`BUILD_CONNECTED_SHELL: Trace the visible silhouette of only the selected subject in the actual original image, so the app can register the original photograph onto this outline. Return {"title":"short name","shell":{"trace":[[x,y],...],"depth":18,"color":"#rrggbb"}}.
-Use this coordinate system: the entire input image has x=0 at the left, x=1000 at the right, y=0 at the top, y=1000 at the bottom. Do not use the subject box as the coordinate system. A point 30% from left and 80% down is [300,800]. Follow the boundary edge like a polygon lasso in the photo. Maintain the exact pose, asymmetry, proportions and viewpoint; do not redraw, recenter, idealize or switch to a different viewpoint. Exclude background, supports and other subjects even when they touch or partially cover the selected subject. Trace its edge under a small occluder only where that edge can be reasonably inferred. Keep the head, body, major limbs, feet, gaps and silhouette landmarks where they are in the image. Use at most 42 coordinate pairs (roughly 18–36 for a rounded shape, fewer for a straight shape). Return the array under the key shell.trace. Ignore fur strands and tiny bumps; walk the contour once, no self-intersections, no repeat of first point. Estimate a paper-shell depth of 8–26 mm and pick a representative side/back color from the subject. Do not invent front graphics: the front uses the original photo.`;
+const planPrompt=`BUILD_FACETED_SCULPTURE: Design a genuinely three-dimensional low-poly papercraft sculpture of the selected subject, not a photo decal, a flat face or an extruded silhouette. Return {"title":"short name","sculpture":{"outline":[[x,y],...],"features":[[x,y,front,back,"#rrggbb"],...],"depth":48,"color":"#rrggbb","marks":[[x,y,width,height,"#rrggbb"],...]}}.
+Use the entire source image as the 0–1000 grid (left=0, top=0). Follow the subject perimeter once, keeping the essential pose and ignoring other objects, including any hand holding the subject. Use about 9–16 well-spaced perimeter points, fewer for straight shapes. Do not trace fur strands or sharp zigzags. Outline and interior feature coordinates must share the same grid. Choose 5–10 interior feature points spread out (at least 45 image-grid units from neighbors), inside the contour and away from the perimeter. Put them on meaningful structures: for a creature that might be the forehead, muzzle, cheek, belly, forepaws and feet; for a product, its actual projecting or recessed surfaces. These determine physical depth and solid color of the surrounding triangular facets. Each point's front and back are positive depth fractions of the sculpture's total thickness, about 0.10–0.85, on opposite sides of the outline plane. Vary them deliberately; e.g. a projecting nose has front 0.76 and back 0.20, the cheeks front 0.47 and back 0.32, and an inset eye region front 0.33. Make a full rounded or faceted volume, infer the unseen back, and match the visible color regions with flat colors. The finished sculpture is around 110 mm on the longest image axis, and depth is total thickness in millimeters, usually 40–68 mm according to the subject. Make a recognizable sculpture rather than a generic oval or faceted slab. Use marks for small printed details like eyes, buttons or paw pads only; mark centers and dimensions are on the same 0–1000 photo grid. Put broad paint regions into the facet colors. No photo textures, image URLs or disconnected forms.`;
 
 const requireVision=(_,res,next)=>configured?next():res.status(503).json({error:'Photo generation needs a configured vision endpoint. You can still open any sample kit.'});
 api.post('/subjects',requireVision,upload.single('photo'),async(req,res)=>{
@@ -106,15 +106,15 @@ api.post('/generate',requireVision,upload.single('photo'),async(req,res)=>{
   let correction='';
   for (let attempt=0;attempt<2;attempt++) {
     try {
-      const plan=await vision(planPrompt,jpegUrl(image),`Selected subject: ${JSON.stringify(subject)}. Its box is in fractions of the full photo; trace points must use 0–1000 coordinates.${correction}`);
-      const kit=await photoShell(plan,image,subject);
+      const plan=await vision(planPrompt,jpegUrl(image),`Selected subject: ${JSON.stringify(subject)}. The box uses fractions of the full photo; your outline and feature positions use the full 0–1000 photo grid.${correction}`);
+      const kit=await planSculpture(plan,image,subject);
       paginate(kit,'a4');
       paginate(kit,'letter');
       return res.json({plan:kit.plan});
     } catch(err) {
       if (err instanceof RequestError && err.status!==422) throw err;
-      if (process.env.NODE_ENV!=='production') console.warn('Photo shell plan rejected:',err.message);
-      correction=` The initial result did not pass validation: ${err.message.slice(0,200)} Return a corrected trace still aligned to the original photograph. Preserve major contours; fix crossings, tiny zigzags or extreme depth, not the pose or aspect ratio.`;
+      if (process.env.NODE_ENV!=='production') console.warn('Sculpture plan rejected:',err.message);
+      correction=` The initial result did not pass validation: ${err.message.slice(0,200)} Return a corrected sculpture still aligned to the photo. Use fewer broad facets if needed, but keep the key protrusions in the actual geometry.`;
     }
   }
   throw new RequestError(422,'Could not make a foldable kit for that subject. Try another angle or a simpler photo.');

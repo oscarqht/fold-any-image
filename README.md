@@ -24,7 +24,7 @@ For custom photos, set these variables in the server's environment or the local 
 
 The server sends a resized JPEG to the configured provider for subject detection and again for model planning. Images are processed in memory. The API key is read by the server and the browser receives only a flag indicating whether vision is configured.
 
-Custom photo kits trace the selected subject in the original image and print the matching photo colors and details directly on the front. They do not require a preset object type. The front follows the photographed pose; side walls and a simple back approximate surfaces the photo cannot show. Occluding objects over the subject can remain in the printed image. Foldform tries a single connected cutout first and can use a few larger cutouts when one is impractical. The server validates the fold pattern before showing it or exporting an A4 or US Letter PDF. Subjects with thin projections, holes, or heavily obscured features may be simplified or need a different view. Existing sample kits retain their original designs.
+Custom photo kits use the selected subject’s outline and depth landmarks to build a closed, faceted 3D sculpture without a preset object type. Front protrusions and the inferred back have real geometry; small details such as eyes or buttons print as vector ink. Foldform unfolds that same surface into connected groups of facets with scored folds and numbered glue seams. The server checks the layout for both A4 and US Letter before returning a kit. A single view cannot reveal the true back or hidden surfaces, and very thin or complicated shapes may need a different view. Built-in sample kits and older saved shell plans remain compatible.
 
 ## Print and assemble
 
