@@ -31,7 +31,10 @@ export function validateShell(s) {
   const marks=s.marks??[];
   if (!Array.isArray(marks)||marks.length>64||marks.some(m=>!m||!hex(m.color)||!['oval','rect','diamond'].includes(m.shape)||
     !pair(m.at)||!pair(m.size)||m.at.some(t=>t<0||t>1)||m.size.some(t=>t<=0||t>1))) throw new Error('Invalid shell marks.');
-  return {outline:p.map(v=>v.toArray()),depth:s.depth,color:s.color,marks};
+  const artwork=s.artwork;
+  if (artwork!==undefined && (typeof artwork!=='string' || artwork.length>340000 ||
+      !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(artwork))) throw new Error('Invalid shell photo artwork.');
+  return {outline:p.map(v=>v.toArray()),depth:s.depth,color:s.color,marks,...(artwork?{artwork}:{})};
 }
 
 // Convex clipping lets us test containment against the whole concave receiver,

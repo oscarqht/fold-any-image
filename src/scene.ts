@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { buildKit, foldMatrices } from './geometry.mjs';
+import { photoCoords, shellArtwork } from './print.mjs';
 
 export type Kit = ReturnType<typeof buildKit>;
 export type Mode = 'model' | 'fold' | 'print';
@@ -94,9 +95,11 @@ export class PaperScene {
 
   load(kit:Kit) {
     this.kit=kit;
+    const photo=shellArtwork(kit);
     this.group.traverse(object=>{
       if (object instanceof T.Mesh || object instanceof T.LineLoop) {
         object.geometry.dispose();
+        object.material.map?.dispose();
         object.material.dispose();
       }
     });
@@ -109,14 +112,15 @@ export class PaperScene {
       const faces=solid.planes.map(plane=>{
         const face=new T.Group();
         face.matrixAutoUpdate=false;
-        const panel=this.polygon(plane.points,plane.color,plane.n);
+        const artwork=plane.name==='front'?photo:null;
+        const panel=this.polygon(plane.points,plane.color,plane.n,artwork);
         panel.castShadow=true;
         panel.receiveShadow=true;
         face.add(panel);
         const outline=new T.LineLoop(new T.BufferGeometry().setFromPoints(plane.points),
           new T.LineBasicMaterial({color:'#685064',transparent:true,opacity:.23}));
         face.add(outline);
-        for (const [index,mark] of plane.marks.entries()) {
+        if (!artwork) for (const [index,mark] of plane.marks.entries()) {
           face.add(this.polygon(mark.points.map(p=>p.clone().addScaledVector(plane.n,.025+index*.015)),mark.color));
         }
         group.add(face);
@@ -134,7 +138,7 @@ export class PaperScene {
     this.reset();
   }
 
-  private polygon(points:T.Vector3[],color:string,normal?:T.Vector3) {
+  private polygon(points:T.Vector3[],color:string,normal?:T.Vector3,artwork?:string|null) {
     const geometry=new T.BufferGeometry().setFromPoints(points);
     if (normal) {
       // Project to the face's own plane so concave silhouettes do not fill in
@@ -151,6 +155,13 @@ export class PaperScene {
       geometry.setIndex(points.slice(2).flatMap((_,i)=>[0,i+1,i+2]));
     }
     geometry.computeVertexNormals();
+    if (artwork) {
+      const uv=photoCoords(points).flatMap(p=>[p.x,1-p.y]); // TextureLoader flips image rows for GL.
+      geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+      const map=new T.TextureLoader().load(artwork,()=>{this.needsDraw=true;});
+      map.colorSpace=T.SRGBColorSpace;
+      return new T.Mesh(geometry,new T.MeshBasicMaterial({map,side:T.DoubleSide}));
+    }
     return new T.Mesh(geometry,new T.MeshStandardMaterial({
       color,roughness:1,side:T.DoubleSide,
     }));
@@ -176,7 +187,10 @@ export class PaperScene {
     if (folded) target.x+=size*.18;
     this.controls.target.copy(target);
     this.camera.zoom=1;
-    this.camera.position.copy(target).add(new T.Vector3(r*.96,r*(folded?1.15:.68),r*1.25));
+    // The photograph already contains its own perspective; only hint at shell depth.
+    const photoView=!folded && shellArtwork(kit);
+    const viewOffset=photoView ? new T.Vector3(.18,.12,1.25) : new T.Vector3(.96,folded?1.15:.68,1.25);
+    this.camera.position.copy(target).addScaledVector(viewOffset,r);
     this.controls.update();
     this.floor.position.y=kit.min.y-.35;
     this.light.position.copy(kit.center).add(new T.Vector3(-r*.65,r*.92,r*.42));

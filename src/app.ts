@@ -1,7 +1,7 @@
 import './style.css';
 import {buildKit} from './geometry.mjs';
 import {samples} from './samples.mjs';
-import {illustration,instruction,paginate,paperSizes} from './print.mjs';
+import {illustration,instruction,paginate,paperSizes,photoMatrix,shellArtwork} from './print.mjs';
 import {PaperScene,type Kit,type Mode} from './scene';
 import {icon,logo} from './icons';
 
@@ -150,13 +150,24 @@ function drawPrint() {
   const {width,height,scale}=layout;
   const line=([x1,y1,x2,y2]:number[],style='')=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="${style}"/>`;
   const polygon=(points:{x:number;y:number}[],color:string)=>`<polygon points="${svgPoints(points)}" fill="${color}"/>`;
+  const photo=shellArtwork(kit);
+  const netFace=(part:Kit['parts'][number],i:number)=>{
+    const face=part.net.faces[i];
+    let fill=polygon(face.points,face.color);
+    if (photo && part.planes[i].name==='front') {
+      const clip=`photo-clip-${part.id}-${i}`;
+      fill+=`<defs><clipPath id="${clip}"><polygon points="${svgPoints(face.points)}"/></clipPath></defs>
+        <g clip-path="url(#${clip})"><image href="${photo}" width="1" height="1" preserveAspectRatio="none" transform="matrix(${photoMatrix(part,i).join(' ')})"/></g>`;
+    } else fill+=face.marks.map(mark=>polygon(mark.points,mark.color)).join('');
+    return fill+face.joints.map(joint=>`<polygon class="join" points="${svgPoints(joint)}" fill="none"/>`).join('');
+  };
   const pageBody=cutSheet? `
       <g class="sheet-key">${line([12,31,22,31])}<text x="25" y="32">Cut</text>
       ${line([41,31,51,31],'fold')}<text x="54" y="32">Score and fold</text>
       <path d="M 94 31 L 96 28 H 102 L 104 31 Z" fill="#e5dcef"/><text x="107" y="32">Glue tab</text>${shell?'':'<line class="join" x1="128" y1="31" x2="138" y2="31"/><text x="141" y="32">Join outline</text>'}</g>
       ${cutSheet.map(({part,x,y,tx,ty})=>`<g><text x="${x}" y="${y+4}" class="sheet-name">${part.id}. ${esc(part.part.name)}</text>
         <g transform="translate(${tx},${ty}) scale(${scale})">
-          ${part.net.faces.map(face=>polygon(face.points,face.color)+face.marks.map(mark=>polygon(mark.points,mark.color)).join('')+face.joints.map(joint=>`<polygon class="join" points="${svgPoints(joint)}" fill="none"/>`).join('')).join('')}
+          ${part.net.faces.map((_,i)=>netFace(part,i)).join('')}
           ${part.net.tabs.map(tab=>polygon(tab,'#e5dcef')).join('')}
           ${part.net.cut.map(edge=>line(edge)).join('')}${part.net.fold.map(edge=>line(edge,'fold')).join('')}
           ${part.net.labels.map(label=>label.leader?line(label.leader,'leader'):'').join('')}

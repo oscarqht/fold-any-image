@@ -1,5 +1,6 @@
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { illustration, instruction, paginate } from './print.mjs';
+import { PDFDocument, StandardFonts, rgb, pushGraphicsState, popGraphicsState, concatTransformationMatrix,
+  moveTo, lineTo, closePath, clip, endPath } from 'pdf-lib';
+import { illustration, instruction, paginate, photoMatrix, shellArtwork } from './print.mjs';
 
 const pt=72/25.4;
 const color=hex=>rgb(...[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255));
@@ -15,6 +16,8 @@ export async function renderPdf(kit,format) {
   pdf.setTitle(`${kit.plan.title} - Foldform paper kit`);
   const regular=await pdf.embedFont(StandardFonts.Helvetica);
   const bold=await pdf.embedFont(StandardFonts.HelveticaBold);
+  const artwork=shellArtwork(kit);
+  const image=artwork ? await pdf.embedJpg(artwork) : null;
   const total=sheets.length+guide.length;
   for (let i=0;i<total;i++) {
     const page=pdf.addPage([width*pt,height*pt]);
@@ -53,9 +56,18 @@ export async function renderPdf(kit,format) {
       for (const {part,x,y,tx,ty,w} of sheets[i]) {
         text(`${part.id}. ${part.part.name}`,x,y+4,2.8,{bold:true,width:Math.max(w,15)});
         const t=([a,b,c,d])=>[tx+a*scale,ty+b*scale,tx+c*scale,ty+d*scale];
-        for (const face of part.net.faces) {
+        for (const [index,face] of part.net.faces.entries()) {
           polygon(face.points,face.color,tx,ty,scale);
-          for (const mark of face.marks) polygon(mark.points,mark.color,tx,ty,scale);
+          if (image && part.planes[index].name==='front') {
+            const [a,b,c,d,e,f]=photoMatrix(part,index);
+            page.pushOperators(pushGraphicsState(),
+              concatTransformationMatrix(scale*pt,0,0,-scale*pt,tx*pt,(height-ty)*pt),
+              ...face.points.map((p,j)=>(j?lineTo:moveTo)(p.x,p.y)),closePath(),clip(),endPath(),
+              // PDF image space starts at bottom-left, unlike the SVG image square.
+              concatTransformationMatrix(a,b,-c,-d,e+c,f+d));
+            page.drawImage(image,{x:0,y:0,width:1,height:1});
+            page.pushOperators(popGraphicsState());
+          } else for (const mark of face.marks) polygon(mark.points,mark.color,tx,ty,scale);
           for (const joint of face.joints) joint.forEach((p,j)=>{
             const q=joint[(j+1)%joint.length]; line(t([p.x,p.y,q.x,q.y]),'join');
           });

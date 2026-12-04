@@ -13,7 +13,12 @@ export async function mockVision({port=0,delay=0}={}) {
     const jpg=await sharp(data,{limitInputPixels:30_000_000}).rotate()
       .resize({width:1440,height:1440,fit:'inside',withoutEnlargement:true}).flatten({background:'#ffffff'})
       .jpeg({quality:87}).toBuffer();
-    known.set('data:image/jpeg;base64,'+jpg.toString('base64'),{key,plan});
+    const {width,height}=await sharp(jpg).metadata();
+    const {outline,depth,color}=plan.shell;
+    const maxY=Math.max(...outline.map(p=>p[1]));
+    const scale=Math.min(.8*width/Math.max(...outline.map(p=>p[0])),.8*height/maxY);
+    const trace=outline.map(([x,y])=>[100+1000*x*scale/width,100+1000*(maxY-y)*scale/height]);
+    known.set('data:image/jpeg;base64,'+jpg.toString('base64'),{key,plan:{title:plan.title,shell:{trace,depth,color}}});
   }
   const calls=[];
   app.post('/v1/chat/completions',async(req,res)=>{
@@ -26,12 +31,14 @@ export async function mockVision({port=0,delay=0}={}) {
     if (delay) await new Promise(resolve=>setTimeout(resolve,delay));
     let result;
     if (select) {
-      const detected={label:photo.plan.title,box:[.09,.10,.92,.9]};
+      const {trace}=photo.plan.shell;
+      const xs=trace.map(p=>p[0]/1000),ys=trace.map(p=>p[1]/1000);
+      const detected={label:photo.plan.title,box:[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)]};
       result={subjects:photo.key==='fox'?[{label:'Foreground plants',box:[.02,.64,.32,.99]},detected]:[detected]};
     } else {
       if (!supplied.includes(photo.plan.title) || !system.content.includes('BUILD_CONNECTED_SHELL')) return res.sendStatus(422);
       const tryInvalid=photo.key==='camera'&&!supplied.includes('initial result did not pass validation');
-      result=tryInvalid?{title:photo.plan.title,shell:{...photo.plan.shell,outline:[[0,0],[20,20],[0,20],[20,0]]}} : photo.plan;
+      result=tryInvalid?{title:photo.plan.title,shell:{...photo.plan.shell,trace:[[100,100],[900,900],[100,900],[900,100]]}} : photo.plan;
     }
     res.json({choices:[{message:{content:JSON.stringify(result)}}]});
   });

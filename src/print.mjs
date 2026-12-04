@@ -3,6 +3,44 @@ import { Vector3 } from 'three';
 
 export const paperSizes = {a4:[210,297],letter:[215.9,279.4]};
 
+// Only inline JPEGs from validated plans may reach an image loader or SVG href.
+/** @param {Kit} kit */
+export function shellArtwork(kit) {
+  const uri=kit.plan.shell?.artwork;
+  return typeof uri==='string' && uri.length<=340000 &&
+    /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(uri) ? uri : null;
+}
+
+/** Normalized image coordinates (top-left origin) at each model vertex.
+ * @param {{x:number,y:number}[]} points */
+export function photoCoords(points) {
+  const xs=points.map(p=>p.x), ys=points.map(p=>p.y);
+  const left=Math.min(...xs), top=Math.max(...ys);
+  const width=Math.max(...xs)-left, height=top-Math.min(...ys);
+  return points.map(p=>({x:(p.x-left)/width,y:(top-p.y)/height}));
+}
+
+/** Affine matrix from the unit image square to the unfolded polygon (net mm).
+ * @param {Kit['parts'][number]} part @param {number} i */
+export function photoMatrix(part,i) {
+  const uv=photoCoords(part.planes[i].points), net=part.net.faces[i].points;
+  // Together with vertex zero, pick the widest-area triangle for a stable basis.
+  let det=0,j=0,k=0;
+  const rel=uv.map(p=>({x:p.x-uv[0].x,y:p.y-uv[0].y}));
+  for (let m=1;m<uv.length;m++) for (let n=m+1;n<uv.length;n++) {
+    const area=rel[m].x*rel[n].y-rel[m].y*rel[n].x;
+    if (Math.abs(area)>Math.abs(det)) {det=area;j=m;k=n;}
+  }
+  if (!det) throw new Error('Cannot map artwork to a degenerate front face.');
+  const axis=key=>{
+    const u=net[j][key]-net[0][key], v=net[k][key]-net[0][key];
+    const a=(u*rel[k].y-v*rel[j].y)/det, c=(v*rel[j].x-u*rel[k].x)/det;
+    return [a,c,net[0][key]-a*uv[0].x-c*uv[0].y];
+  };
+  const [a,c,e]=axis('x'), [b,d,f]=axis('y');
+  return [a,b,c,d,e,f];
+}
+
 /** @param {Kit} kit @param {keyof typeof paperSizes} format */
 export function paginate(kit, format) {
   if (!Object.hasOwn(paperSizes,format)) throw new Error('Choose A4 or US Letter.');
@@ -34,6 +72,7 @@ const defaultEye=new Vector3(.95,.65,1.4).normalize();
 /** @param {Kit} kit @param {Kit["parts"][number]} part */
 export function illustration(kit,part) {
   const eye=defaultEye.clone();
+  const photo=shellArtwork(kit);
   if (part.part.mount) {
     const support=kit.parts[part.part.mount.part-1];
     const normal=support.planes.find(plane=>plane.name===part.part.mount.face).n.clone().transformDirection(support.world);
@@ -49,7 +88,7 @@ export function illustration(kit,part) {
     const points=face.points.map(p=>p.clone().applyMatrix4(s.world));
     const depth=points.reduce((sum,p)=>sum+p.dot(eye)/points.length,0);
     return {points:points.map(p=>({x:p.dot(across),y:-p.dot(upwards)})),depth,
-      marks:part.id===s.id && 'shell' in kit.plan ? face.marks.map(mark=>({color:mark.color,
+      marks:part.id===s.id && 'shell' in kit.plan && !(photo && face.name==='front') ? face.marks.map(mark=>({color:mark.color,
         points:mark.points.map(p=>p.clone().applyMatrix4(s.world)).map(p=>({x:p.dot(across),y:-p.dot(upwards)}))
       })) : [],
       color:part.id===s.id?face.color:'#e4e0eb',

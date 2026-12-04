@@ -37,7 +37,10 @@ test('uploaded animal, camera, landmark and plush monkey produce shell kits thro
     assert.equal(result.status,200,`${key}: ${JSON.stringify(output)}`);
     const {plan}=output;
     assert.equal(plan.title,expected.title);
-    assert.ok(plan.shell);
+    assert.ok(plan.shell.artwork.startsWith('data:image/jpeg;base64,'));
+    assert.deepEqual(plan.shell.marks,[]);
+    const inputArt=await sharp(Buffer.from(plan.shell.artwork.split(',')[1],'base64')).metadata();
+    assert.ok(inputArt.width<=640&&inputArt.height<=640);
     const kit=buildKit(plan);
     assert.ok(kit.parts.length<=3,`${key} should need at most three cutouts`);
     if (key==='camera') assert.equal(kit.parts.length,1);

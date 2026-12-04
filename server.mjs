@@ -5,6 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { buildKit } from './src/geometry.mjs';
 import { renderPdf } from './src/pdf.mjs';
 import { paginate } from './src/print.mjs';
+import { photoShell } from './src/photo-shell.mjs';
+
+const jpegUrl=bytes=>'data:image/jpeg;base64,'+bytes.toString('base64');
 
 const { VISION_BASE_URL, VISION_MODEL, VISION_API_KEY }=process.env;
 const configured=Boolean(VISION_BASE_URL && VISION_MODEL && VISION_API_KEY);
@@ -29,7 +32,7 @@ async function photo(req) {
     if (!['jpeg','png','webp'].includes(format)) throw new Error('Unsupported format');
     const data=await image.rotate().resize({width:1440,height:1440,fit:'inside',withoutEnlargement:true})
       .flatten({background:'#ffffff'}).jpeg({quality:87}).toBuffer();
-    return 'data:image/jpeg;base64,'+data.toString('base64');
+    return data;
   } catch {
     throw new RequestError(400,'The photo could not be opened. Use a JPG, PNG, or WebP under 30 megapixels.');
   }
@@ -76,13 +79,13 @@ async function vision(prompt,image,details) {
 
 const detectPrompt=`DETECT_SUBJECTS: Identify one to five distinct, clearly visible subjects, regardless of category. An animal, person, vehicle, plant, building, manufactured object or a recognizable landmark can all be subjects. Exclude incidental background. Return {"subjects":[{"label":"short unique name","box":[left,top,right,bottom]}]}. Box coordinates are fractions of the oriented photo from 0 to 1. Distinguish duplicate objects by position in the label. Return an empty array if the image has no clear subjects.`;
 
-const planPrompt=`BUILD_CONNECTED_SHELL: Build a low-poly paper sculpture of the selected subject. Do not choose from templates or split it into boxes. Return exactly {"title":"...","shell":{"outline":[[x,y],...],"depth":18,"color":"#rrggbb","marks":[{"shape":"oval","color":"#rrggbb","at":[0.5,0.65],"size":[0.15,0.1]}]}}.
-Use the dominant view that makes the subject recognizable. Draw one continuous, non-self-intersecting outer boundary, in order, around the entire subject (not around the selected box); never repeat the first vertex. Use 3–24 vertices, x right and y UP, with coordinates in millimeters. Aim for its longest dimension to be 55–85 mm. Preserve proportions and 2–4 distinctive profile features (e.g. ears, a handle, petals, a roofline), but exaggerate very thin projections, bridge disconnected details, and keep each edge at least 5 mm long. Avoid sharp notches and narrow gaps that leave no room for paper tabs. Geometry will add side walls and infer an unmarked back at your estimated depth in mm (typically 8–22 mm). The artwork on the front is important: use up to 12 oval, rect or diamond marks for eyes, patches, windows, etc. Marks use fractions of the outline bounding box, with y up and at marking the center; keep them within the silhouette. Paint broad color patches before small details. Use the photo’s colors, and keep the title under 52 characters.`;
+const planPrompt=`BUILD_CONNECTED_SHELL: Trace the visible silhouette of only the selected subject in the actual original image, so the app can register the original photograph onto this outline. Return {"title":"short name","shell":{"trace":[[x,y],...],"depth":18,"color":"#rrggbb"}}.
+Use this coordinate system: the entire input image has x=0 at the left, x=1000 at the right, y=0 at the top, y=1000 at the bottom. Do not use the subject box as the coordinate system. A point 30% from left and 80% down is [300,800]. Follow the boundary edge like a polygon lasso in the photo. Maintain the exact pose, asymmetry, proportions and viewpoint; do not redraw, recenter, idealize or switch to a different viewpoint. Exclude background, supports and other subjects even when they touch or partially cover the selected subject. Trace its edge under a small occluder only where that edge can be reasonably inferred. Keep the head, body, major limbs, feet, gaps and silhouette landmarks where they are in the image. Use at most 42 coordinate pairs (roughly 18–36 for a rounded shape, fewer for a straight shape). Return the array under the key shell.trace. Ignore fur strands and tiny bumps; walk the contour once, no self-intersections, no repeat of first point. Estimate a paper-shell depth of 8–26 mm and pick a representative side/back color from the subject. Do not invent front graphics: the front uses the original photo.`;
 
 const requireVision=(_,res,next)=>configured?next():res.status(503).json({error:'Photo generation needs a configured vision endpoint. You can still open any sample kit.'});
 api.post('/subjects',requireVision,upload.single('photo'),async(req,res)=>{
   const image=await photo(req);
-  const result=await vision(detectPrompt,image,'Identify the main subjects in the photograph.');
+  const result=await vision(detectPrompt,jpegUrl(image),'Identify the main subjects in the photograph.');
   const valid=Array.isArray(result?.subjects)?result.subjects.filter(s=>s && typeof s.label==='string' && s.label.trim() && s.label.length<=45 &&
     Array.isArray(s.box) && s.box.length===4 && s.box.every(n=>typeof n==='number' && n>=0 && n<=1) &&
     s.box[2]>s.box[0] && s.box[3]>s.box[1]):[];
@@ -103,29 +106,34 @@ api.post('/generate',requireVision,upload.single('photo'),async(req,res)=>{
   let correction='';
   for (let attempt=0;attempt<2;attempt++) {
     try {
-      const plan=await vision(planPrompt,image,`Selected subject: ${JSON.stringify(subject)}.${correction}`);
-      if (!plan?.shell) throw new Error('Return a shell with an outline, not a parts list.');
-      const kit=buildKit(plan);
+      const plan=await vision(planPrompt,jpegUrl(image),`Selected subject: ${JSON.stringify(subject)}. Its box is in fractions of the full photo; trace points must use 0–1000 coordinates.${correction}`);
+      const kit=await photoShell(plan,image,subject);
       paginate(kit,'a4');
       paginate(kit,'letter');
       return res.json({plan:kit.plan});
     } catch(err) {
       if (err instanceof RequestError && err.status!==422) throw err;
-      correction=` The initial result did not pass validation: ${err.message.slice(0,200)} Return a complete corrected shell. Keep the most distinctive outline and printed marks; use fewer, longer edges, soften deep notches and reduce the depth if needed.`;
+      if (process.env.NODE_ENV!=='production') console.warn('Photo shell plan rejected:',err.message);
+      correction=` The initial result did not pass validation: ${err.message.slice(0,200)} Return a corrected trace still aligned to the original photograph. Preserve major contours; fix crossings, tiny zigzags or extreme depth, not the pose or aspect ratio.`;
     }
   }
   throw new RequestError(422,'Could not make a foldable kit for that subject. Try another angle or a simpler photo.');
 });
-api.post('/pdf',express.json({limit:'160kb'}),async(req,res)=>{
+api.post('/pdf',express.json({limit:'384kb'}),async(req,res)=>{
   let kit;
   try {
     kit=buildKit(req.body?.plan);
     paginate(kit,req.body?.format);
+    if (kit.plan.shell?.artwork) {
+      const bytes=Buffer.from(kit.plan.shell.artwork.slice('data:image/jpeg;base64,'.length),'base64');
+      const meta=await sharp(bytes,{limitInputPixels:640*640}).metadata();
+      if (meta.format!=='jpeg'||meta.width>640||meta.height>640) throw new Error('Invalid photo artwork');
+    }
+    const file=await renderPdf(kit,req.body.format);
+    return res.type('application/pdf').attachment('foldform-kit.pdf').end(Buffer.from(file));
   } catch {
     throw new RequestError(400,'The print kit or paper size is invalid.');
   }
-  const file=await renderPdf(kit,req.body.format);
-  res.type('application/pdf').attachment('foldform-kit.pdf').end(Buffer.from(file));
 });
 api.use((_req,res)=>res.status(404).json({error:'Unknown API route.'}));
 app.use((err,_req,res,_next)=>{
