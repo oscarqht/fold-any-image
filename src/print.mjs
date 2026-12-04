@@ -47,8 +47,11 @@ export function illustration(kit,part) {
   const upwards=eye.clone().cross(across);
   const raw=kit.parts.slice(0,part.id).flatMap(s=>s.planes.map(face=>{
     const points=face.points.map(p=>p.clone().applyMatrix4(s.world));
-    const depth=points.reduce((sum,p)=>sum+p.dot(eye)/4,0);
+    const depth=points.reduce((sum,p)=>sum+p.dot(eye)/points.length,0);
     return {points:points.map(p=>({x:p.dot(across),y:-p.dot(upwards)})),depth,
+      marks:part.id===s.id && 'shell' in kit.plan ? face.marks.map(mark=>({color:mark.color,
+        points:mark.points.map(p=>p.clone().applyMatrix4(s.world)).map(p=>({x:p.dot(across),y:-p.dot(upwards)}))
+      })) : [],
       color:part.id===s.id?face.color:'#e4e0eb',
       visible:face.n.clone().transformDirection(s.world).dot(eye)>0};
   })).filter(p=>p.visible).sort((a,b)=>a.depth-b.depth);
@@ -56,13 +59,16 @@ export function illustration(kit,part) {
   const minX=Math.min(...coords.map(p=>p.x)), minY=Math.min(...coords.map(p=>p.y));
   const w=Math.max(...coords.map(p=>p.x))-minX, h=Math.max(...coords.map(p=>p.y))-minY;
   const scale=Math.min(41/w,24/h);
-  return raw.map(face=>({color:face.color,points:face.points.map(p=>({
-    x:(p.x-minX-w/2)*scale+22,y:(p.y-minY-h/2)*scale+13
-  }))}));
+  const transform=({x,y})=>({x:(x-minX-w/2)*scale+22,y:(y-minY-h/2)*scale+13});
+  return raw.flatMap(face=>[
+    {color:face.color,points:face.points.map(transform),mark:false},
+    ...face.marks.map(mark=>({color:mark.color,points:mark.points.map(transform),mark:true}))
+  ]);
 }
 
 /** @param {Kit["parts"][number]} part */
-export function instruction(part) {
+export function instruction(part, shell=false) {
+  if (shell) return 'Glue tabs to matching seam numbers.';
   if (!part.part.mount) return 'Fold and close this part first.';
   const {part:parent,face}=part.part.mount;
   return `Join A${part.id-1} to part ${parent} (${face}).`;
