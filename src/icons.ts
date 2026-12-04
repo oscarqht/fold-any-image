@@ -1,0 +1,22 @@
+// Explicit imports keep the icon set small and make missing names a build error.
+import upload from 'lucide-static/icons/upload-cloud.svg?raw';
+import box from 'lucide-static/icons/box.svg?raw';
+import printer from 'lucide-static/icons/printer.svg?raw';
+import play from 'lucide-static/icons/play.svg?raw';
+import pause from 'lucide-static/icons/pause.svg?raw';
+import left from 'lucide-static/icons/chevron-left.svg?raw';
+import right from 'lucide-static/icons/chevron-right.svg?raw';
+import arrow from 'lucide-static/icons/arrow-right.svg?raw';
+import diagonal from 'lucide-static/icons/arrow-up-right.svg?raw';
+import rotate from 'lucide-static/icons/rotate-ccw.svg?raw';
+import layers from 'lucide-static/icons/layers.svg?raw';
+import mouse from 'lucide-static/icons/mouse.svg?raw';
+import sparkles from 'lucide-static/icons/sparkles.svg?raw';
+import download from 'lucide-static/icons/download.svg?raw';
+import cross from 'lucide-static/icons/x.svg?raw';
+import circleHelp from 'lucide-static/icons/circle-help.svg?raw';
+import scan from 'lucide-static/icons/scan-line.svg?raw';
+import file from 'lucide-static/icons/file-text.svg?raw';
+const icons = {upload,box,printer,play,pause,left,right,arrow,diagonal,rotate,layers,mouse,sparkles,download,cross,circleHelp,scan,file};
+export const icon=(name:keyof typeof icons)=>icons[name].replace('<svg','<svg aria-hidden="true"');
+export const logo=`<svg aria-hidden="true" viewBox="0 0 34 34" fill="none"><path d="M5 8.5 23 5l6 7v13L11 29l-6-7V8.5Z" fill="#e2d7ff"/><path d="m5 8.5 12 6.7L29 12M17 15.2V28m0-12.8L23 5" stroke="#5633ae" stroke-width="1.6" stroke-linejoin="round"/><path d="M5 8.5 23 5l6 7v13L11 29l-6-7V8.5Z" stroke="#5633ae" stroke-width="1.6" stroke-linejoin="round"/></svg>`;

@@ -1,3 +1,8 @@
 .worktrees
 .alpha-bro
 .raft
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
