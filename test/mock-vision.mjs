@@ -22,7 +22,8 @@ export async function mockVision({port=0,delay=0}={}) {
       camera:[[340,360,.34,.37],[640,360,.34,.37],[485,490,.74,.36,'#393638'],[510,650,.36,.39]],
       lighthouse:[[500,250,.58,.35,'#293449'],[516,420,.43,.34],[492,620,.48,.49],[460,818,.35,.48]],
       monkey:[[462,350,.73,.24,'#d38b57'],[565,280,.47,.44,'#b7783f'],[462,576,.54,.40,'#f1d9a6'],[652,620,.41,.27],[340,772,.52,.23],[620,788,.50,.30]]}[key];
-    known.set('data:image/jpeg;base64,'+jpg.toString('base64'),{key,plan:{title:plan.title,sculpture:{outline,features,depth:48,color,marks:key==='monkey'?[[400,295,36,40,'#322c26']]:[]}}});
+    const bumps=features.map(([x,y,front])=>[x,y,70,Math.round((front-.3)*100)/100]);
+    known.set('data:image/jpeg;base64,'+jpg.toString('base64'),{key,plan:{title:plan.title,sculpture:{outline,bumps,depth:58,color,marks:key==='monkey'?[[400,295,36,40,'#322c26']]:[]}}});
   }
   const calls=[];
   app.post('/v1/chat/completions',async(req,res)=>{

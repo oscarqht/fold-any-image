@@ -203,15 +203,20 @@ function placeSeamLabels(seams,occupied,existing) {
   }
   for (const {anchor,out,label} of overflow) {
     let choice;
-    for (const radius of [3,4.5,6,9,13,18,24]) {
-      for (const angle of [0,.45,-.45,.88,-.88,1.42,-1.42,2.1,-2.1,Math.PI]) {
-        const a=out+angle;
-        const point={x:anchor.x+Math.cos(a)*radius,y:anchor.y+Math.sin(a)*radius};
-        const shape=rectangle(point.x,point.y,label);
-        if (free(shape) && occupied.every(poly=>!overlaps(poly,shape))) {
-          choice={point,shape};
-          break;
+    // Prefer blank paper; on dense sculpture nets fall back to a nearby
+    // facet, still tied to its seam by a leader line.
+    for (const blank of [true,false]) {
+      for (const radius of blank?[3,4.5,6,9,13,18,24]:[3,4.5,6,8]) {
+        for (const angle of [0,.45,-.45,.88,-.88,1.42,-1.42,2.1,-2.1,Math.PI]) {
+          const a=out+angle;
+          const point={x:anchor.x+Math.cos(a)*radius,y:anchor.y+Math.sin(a)*radius};
+          const shape=rectangle(point.x,point.y,label);
+          if (free(shape) && (!blank || occupied.every(poly=>!overlaps(poly,shape)))) {
+            choice={point,shape};
+            break;
+          }
         }
+        if (choice) break;
       }
       if (choice) break;
     }

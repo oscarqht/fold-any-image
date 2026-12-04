@@ -4,6 +4,8 @@ const EPS = 1e-7;
 const MIN_EDGE = 3;
 const MIN_ALTITUDE = 1.5;
 const MAX_SIZE = 500;
+const MAX_RIM = 48;
+const MAX_FEATURES = 160;
 const edgeKey = (a, b) => a < b ? `${a}:${b}` : `${b}:${a}`;
 const hex = color => typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color);
 const tuple = (p, n) => Array.isArray(p) && p.length === n && Array.from(p).every(Number.isFinite);
@@ -37,13 +39,14 @@ function normalize(input) {
   if (!input || !hex(input.color) || !Number.isFinite(input.depth) || input.depth <= 0 || input.depth > MAX_SIZE) {
     throw new Error('A sculpture needs a hex color and a positive depth budget of at most 500 mm.');
   }
-  const { outline, features, depth, color, colors } = input;
-  if (!Array.isArray(outline) || outline.length < 3 || outline.length > 24 || !Array.from(outline).every(p => tuple(p, 2))) {
-    throw new Error('A sculpture needs 3–24 outline vertices as [x, y] in mm.');
+  const { outline, features, depth, color, colors, paint } = input;
+  if (!Array.isArray(outline) || outline.length < 3 || outline.length > MAX_RIM || !Array.from(outline).every(p => tuple(p, 2))) {
+    throw new Error(`A sculpture needs 3–${MAX_RIM} outline vertices as [x, y] in mm.`);
   }
-  if (!Array.isArray(features) || features.length < 1 || features.length > 12 || !Array.from(features).every(featureTuple)) {
-    throw new Error('A sculpture needs 1–12 relief features as [x, y, frontZ, backZ] in mm, with an optional fifth hex color.');
+  if (!Array.isArray(features) || features.length < 1 || features.length > MAX_FEATURES || !Array.from(features).every(featureTuple)) {
+    throw new Error(`A sculpture needs 1–${MAX_FEATURES} relief features as [x, y, frontZ, backZ] in mm, with an optional fifth hex color.`);
   }
+  if (paint !== undefined) checkPaint(paint);
   if (colors !== undefined && (!Array.isArray(colors) || colors.length > 12 || !Array.from(colors).every(hex))) {
     throw new Error('Sculpture colors must be a palette of up to 12 hex colors.');
   }
@@ -85,8 +88,69 @@ function normalize(input) {
   if (w > MAX_SIZE || h > MAX_SIZE) throw new Error('Sculpture width and height must be at most 500 mm.');
   const origin = new Vector2(minX + w / 2, minY);
   const plan = { outline: contour.map(p => p.toArray()), features: features.map(p => [...p]), depth, color,
-    ...(colors === undefined ? {} : { colors: [...colors] }) };
-  return { plan, xy: [...contour, ...locations].map(p => p.sub(origin)), size: [w, h, frontMax - backMin] };
+    ...(colors === undefined ? {} : { colors: [...colors] }),
+    ...(paint === undefined ? {} : { paint: { ...paint, origin: [...paint.origin], palette: [...paint.palette] } }) };
+  return { plan, origin, xy: [...contour, ...locations].map(p => p.sub(origin)), size: [w, h, frontMax - backMin] };
+}
+
+// A coarse color map read from the photo, in the same mm space as the outline.
+// cells is row-major from the bottom-left; '.' is empty, 0-9a-f index palette.
+function checkPaint(paint) {
+  const { origin, cell, cols, rows, palette, cells } = paint ?? {};
+  if (!tuple(origin, 2) || !Number.isFinite(cell) || cell < .5 || cell > 50 || !Number.isInteger(cols) || !Number.isInteger(rows) ||
+      cols < 1 || rows < 1 || cols * rows > 40000 || !Array.isArray(palette) || palette.length < 1 || palette.length > 16 ||
+      !palette.every(hex) || typeof cells !== 'string' || cells.length !== cols * rows ||
+      ![...cells].every(c => c === '.' || parseInt(c, 16) < palette.length)) {
+    throw new Error('Invalid sculpture paint map.');
+  }
+}
+
+function painter(plan, origin) {
+  const paint = plan.paint;
+  if (!paint) return null;
+  const at = (x, y) => {
+    const c = Math.floor((x + origin.x - paint.origin[0]) / paint.cell), r = Math.floor((y + origin.y - paint.origin[1]) / paint.cell);
+    if (c < 0 || r < 0 || c >= paint.cols || r >= paint.rows) return -1;
+    const v = paint.cells[r * paint.cols + c];
+    return v === '.' ? -1 : parseInt(v, 16);
+  };
+  // Colors present along the silhouette may continue around the back; inner
+  // regions (a face, a belly, a label) stay on the front.
+  const rim = new Array(paint.palette.length).fill(0);
+  let total = 0;
+  for (let r = 0; r < paint.rows; r++) for (let c = 0; c < paint.cols; c++) {
+    const v = paint.cells[r * paint.cols + c];
+    if (v === '.') continue;
+    const edge = [[1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2]].some(([dc, dr]) => {
+      const cc = c + dc, rr = r + dr;
+      return cc < 0 || rr < 0 || cc >= paint.cols || rr >= paint.rows || paint.cells[rr * paint.cols + cc] === '.';
+    });
+    if (edge) { rim[parseInt(v, 16)]++; total++; }
+  }
+  const wraps = rim.map(n => n >= total * .1);
+  const edges = plan.outline.map((p, i) => [p, plan.outline[(i + 1) % plan.outline.length]]);
+  const nearRim = (x, y) => edges.some(([a, b]) => segmentDistance(new Vector2(x + origin.x, y + origin.y),
+    new Vector2(...a), new Vector2(...b)) < 9);
+  const vote = (pts, back) => {
+    // The unseen back takes the body color; silhouette colors (a head cap,
+    // an outer coat) curl a little way around the edge.
+    if (back) {
+      const cx = (pts[0].x + pts[1].x + pts[2].x) / 3, cy = (pts[0].y + pts[1].y + pts[2].y) / 3;
+      if (!nearRim(cx, cy)) return plan.color;
+    }
+    const tally = new Map();
+    const [a, b, c] = pts;
+    for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4 - i; j++) {
+      const u = (i + .33) / 5.66, v = (j + .33) / 5.66, w = 1 - u - v;
+      const k = at(a.x * u + b.x * v + c.x * w, a.y * u + b.y * v + c.y * w);
+      if (k < 0 || (back && !wraps[k])) continue;
+      tally.set(k, (tally.get(k) ?? 0) + 1);
+    }
+    let best = -1, n = 0;
+    for (const [k, m] of tally) if (m > n || (m === n && k < best)) { best = k; n = m; }
+    return best < 0 ? plan.color : paint.palette[best];
+  };
+  return vote;
 }
 
 function edgeFaces(triangles) {
@@ -199,7 +263,7 @@ function triangulate(xy, rimCount, features) {
   return { triangles, heights };
 }
 
-function build({ plan, xy, size }) {
+function build({ plan, origin, xy, size }) {
   const rimCount = plan.outline.length;
   const { triangles, heights } = triangulate(xy, rimCount, plan.features);
   const points = xy.map(({ x, y }, i) => new Vector3(x, y, heights[i][0]));
@@ -209,6 +273,7 @@ function build({ plan, xy, size }) {
   const edges = new Map();
   const palette = [plan.color, ...(plan.colors ?? [])];
   const peak = Math.max(...triangles.map(t => t.reduce((z, id) => z + points[id].z, 0) / 3));
+  const paintFacet = painter(plan, origin);
   const planes = rings.map((ring, i) => {
     const pts = ring.map(k => points[k]);
     const [a, b, c] = pts, u = b.clone().sub(a);
@@ -229,7 +294,8 @@ function build({ plan, xy, size }) {
     // Use optional tones from low to high relief on the front; the back
     // retains the base color. Never interpolate or invent palette colors.
     let color = plan.color;
-    if (front) {
+    if (paintFacet) color = paintFacet(pts, !front);
+    else if (front) {
       color = palette[Math.min(palette.length - 1, Math.floor(palette.length * center.z / peak))];
       let nearest = Infinity, chosen = Infinity;
       for (const id of ring) {
@@ -246,6 +312,7 @@ function build({ plan, xy, size }) {
     return { i, name: `${front ? 'front' : 'back'} ${i % triangles.length + 1}`, n, u, up: n.clone().cross(u),
       points: pts, center, color, marks: [] };
   });
+  if (paintFacet) smoothColors(planes, edges);
   for (const pair of edges.values()) {
     if (pair.length !== 2 || planes[pair[0].i].points[pair[0].j] !== planes[pair[1].i].points[pair[1].next] ||
         planes[pair[0].i].points[pair[0].next] !== planes[pair[1].i].points[pair[1].j]) {
@@ -253,6 +320,24 @@ function build({ plan, xy, size }) {
     }
   }
   return { planes, edges, size };
+}
+
+// A facet whose three neighbours all share another color is photo noise (a highlight, a shadow): give it the neighbours' color.
+function smoothColors(planes, edges) {
+  const around = planes.map(() => []);
+  for (const pair of edges.values()) if (pair.length === 2) {
+    around[pair[0].i].push(pair[1].i);
+    around[pair[1].i].push(pair[0].i);
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    const colors = planes.map(p => p.color);
+    planes.forEach((plane, i) => {
+      const near = around[i].map(j => colors[j]).filter(c => c !== colors[i]);
+      const tally = new Map();
+      for (const c of near) tally.set(c, (tally.get(c) ?? 0) + 1);
+      for (const [c, n] of tally) if (n >= 3) plane.color = c;
+    });
+  }
 }
 
 // Like validateShell, this takes the inner geometry object, not the titled plan.
