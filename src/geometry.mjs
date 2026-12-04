@@ -45,10 +45,15 @@ function validateParts(input) {
     const shift = p.shift ?? [0,0];
     const colors = p.colors ?? {};
     const marks = p.marks ?? [];
+    // Free polygons carry posterized photo artwork in face coordinates.
+    const poly = m => m.shape === 'poly' && Array.isArray(m.points) && m.points.length >= 3 && m.points.length <= 120 &&
+      m.points.every(q => pair(q,0,1));
+    const shape = m => poly(m) || (['oval','rect','diamond'].includes(m.shape) &&
+      pair(m.at,.06,.94) && pair(m.size,.025,.88) && !m.at.some((n,j) => n-m.size[j]/2 < 0 || n+m.size[j]/2 > 1));
     if (!pair(taper,.08,1.6) || !pair(shift,-.65,.65) || !colors || typeof colors !== 'object' ||
-      Object.entries(colors).some(([f,c]) => !faces.includes(f) || !hex(c)) || !Array.isArray(marks) || marks.length > 12 ||
-      marks.some(m => !m || !faces.includes(m.face) || !hex(m.color) || !['oval','rect','diamond'].includes(m.shape) ||
-        !pair(m.at,.06,.94) || !pair(m.size,.025,.88) || m.at.some((n,j) => n-m.size[j]/2 < 0 || n+m.size[j]/2 > 1))) {
+      Object.entries(colors).some(([f,c]) => !faces.includes(f) || !hex(c)) || !Array.isArray(marks) || marks.length > 240 ||
+      marks.filter(m => m?.shape !== 'poly').length > 12 ||
+      marks.some(m => !m || !faces.includes(m.face) || !hex(m.color) || !shape(m))) {
       throw new Error(`Part ${i+1} has invalid taper, shift, face colors or markings.`);
     }
     const mount = p.mount;
@@ -136,7 +141,9 @@ export function foldMatrices(solid, progress) {
   return matrices;
 }
 
-function faceMark(points,{at,size,shape,color}) {
+function faceMark(points,{at,size,shape,color,points:outline}) {
+  const place = (u,t) => points[0].clone().lerp(points[1],u).lerp(points[3].clone().lerp(points[2],u),t);
+  if (shape==='poly') return {color,points:outline.map(([u,t]) => place(u,t))};
   const points2 = Array.from({length:shape==='oval'?24:4},(_,i) => {
     if (shape==='rect') return [[-1,-1],[1,-1],[1,1],[-1,1]][i];
     const a = 2*Math.PI*i/(shape==='oval'?24:4);

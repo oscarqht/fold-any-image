@@ -122,7 +122,7 @@ export class PaperScene {
           new T.LineBasicMaterial({color:'#fffaf0',transparent:true,opacity:.6}));
         face.add(outline);
         if (!artwork) for (const [index,mark] of plane.marks.entries()) {
-          face.add(this.polygon(mark.points.map(p=>p.clone().addScaledVector(plane.n,.025+index*.015)),mark.color));
+          face.add(this.polygon(mark.points.map(p=>p.clone().addScaledVector(plane.n,.025+index*.004)),mark.color,plane.n));
         }
         group.add(face);
         return face;

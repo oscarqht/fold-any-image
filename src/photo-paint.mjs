@@ -6,7 +6,7 @@ import { clearance } from './relief.mjs';
 
 const WORK = 360;
 
-function douglasPeucker(points, tolerance) {
+export function douglasPeucker(points, tolerance) {
   if (points.length < 3) return points;
   const keep = new Uint8Array(points.length); keep[0] = keep[points.length - 1] = 1;
   const stack = [[0, points.length - 1]];
@@ -24,7 +24,7 @@ function douglasPeucker(points, tolerance) {
 }
 
 // Moore-neighbour boundary trace of the largest blob, as pixel corners.
-function trace(mask, w, h) {
+export function trace(mask, w, h) {
   const at = (x, y) => x >= 0 && y >= 0 && x < w && y < h && mask[y * w + x];
   let start = -1;
   for (let i = 0; i < w * h && start < 0; i++) if (mask[i]) start = i;
@@ -227,7 +227,17 @@ export async function readSubject(image, outline, { colors = 7, occluders = [] }
   const labels = new Int16Array(w * h).fill(-1);
   samples.forEach((s, j) => { labels[s.i] = assign[j]; });
   for (let i = 0; i < w * h; i++) if (hidden[i]) labels[i] = -2;
-  const palette = rgb.map((c, j) => counts[j] ? hex(c.map(v => v / counts[j])) : '#808080');
+  // White-balance against the lightest near-neutral tone (warm or cool light
+  // otherwise turns white fur beige), then lift saturation slightly so the
+  // flat paper colors read clearly.
+  const means = rgb.map((c, j) => counts[j] ? c.map(v => v / counts[j]) : [128, 128, 128]);
+  const light = means.map((c, j) => ({ c, j, lab: toLab(...c) })).filter(({ j, lab }) => counts[j] > samples.length * .03 &&
+    Math.hypot(lab[1], lab[2]) < 28 && lab[0] > 55).sort((a, b) => b.lab[0] - a.lab[0])[0];
+  const gain = light ? light.c.map(v => Math.max(...light.c) / Math.max(1, v)) : [1, 1, 1];
+  const palette = means.map(c => {
+    const balanced = c.map((v, i) => v * gain[i]), grey = (balanced[0] + balanced[1] + balanced[2]) / 3;
+    return hex(balanced.map(v => grey + (v - grey) * 1.15));
+  });
   return {
     outline: traced.map(([x, y]) => [x / scale, y / scale]), width: meta.width, height: meta.height, palette,
     counts,

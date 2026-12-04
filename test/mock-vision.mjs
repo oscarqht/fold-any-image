@@ -22,8 +22,12 @@ export async function mockVision({port=0,delay=0}={}) {
       camera:[[340,360,.34,.37],[640,360,.34,.37],[485,490,.74,.36,'#393638'],[510,650,.36,.39]],
       lighthouse:[[500,250,.58,.35,'#293449'],[516,420,.43,.34],[492,620,.48,.49],[460,818,.35,.48]],
       monkey:[[462,350,.73,.24,'#d38b57'],[565,280,.47,.44,'#b7783f'],[462,576,.54,.40,'#f1d9a6'],[652,620,.41,.27],[340,772,.52,.23],[620,788,.50,.30]]}[key];
-    const bumps=features.map(([x,y,front])=>[x,y,70,Math.round((front-.3)*100)/100]);
-    known.set('data:image/jpeg;base64,'+jpg.toString('base64'),{key,plan:{title:plan.title,sculpture:{outline,bumps,depth:58,color,marks:key==='monkey'?[[400,295,36,40,'#322c26']]:[]}}});
+    const xs=outline.map(p=>p[0]),ys=outline.map(p=>p[1]);
+    const [x0,y0,x1,y1]=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)],w=x1-x0,h=y1-y0,cx=(x0+x1)/2;
+    const blocks=[{name:'Body',box:[x0,y0+.4*h,x1,y1],parent:-1,side:'top',depth:.7*w},
+      {name:'Head',box:[x0+.15*w,y0,x1-.15*w,y0+.4*h],parent:0,side:'top',depth:.5*w,forward:.2},
+      {name:'Snout',box:[cx-.1*w,y0+.18*h,cx+.1*w,y0+.32*h],parent:1,side:'front',depth:.1*w}];
+    known.set('data:image/jpeg;base64,'+jpg.toString('base64'),{key,plan:{title:plan.title,outline,blocks,occluders:[],marks:key==='monkey'?[[400,295,36,40,'#322c26']]:[]}});
   }
   const calls=[];
   app.post('/v1/chat/completions',async(req,res)=>{
@@ -36,14 +40,14 @@ export async function mockVision({port=0,delay=0}={}) {
     if (delay) await new Promise(resolve=>setTimeout(resolve,delay));
     let result;
     if (select) {
-      const {outline:trace}=photo.plan.sculpture;
+      const trace=photo.plan.outline;
       const xs=trace.map(p=>p[0]/1000),ys=trace.map(p=>p[1]/1000);
       const detected={label:photo.plan.title,box:[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)]};
       result={subjects:photo.key==='fox'?[{label:'Foreground plants',box:[.02,.64,.32,.99]},detected]:[detected]};
     } else {
-      if (!supplied.includes(photo.plan.title) || !system.content.includes('BUILD_FACETED_SCULPTURE')) return res.sendStatus(422);
+      if (!supplied.includes(photo.plan.title) || !system.content.includes('BUILD_BLOCK_FIGURE')) return res.sendStatus(422);
       const tryInvalid=photo.key==='camera'&&!supplied.includes('initial result did not pass validation');
-      result=tryInvalid?{title:photo.plan.title,sculpture:{...photo.plan.sculpture,outline:[[100,100],[900,900],[100,900],[900,100]]}} : photo.plan;
+      result=tryInvalid?{...photo.plan,blocks:[]} : photo.plan;
     }
     res.json({choices:[{message:{content:JSON.stringify(result)}}]});
   });
