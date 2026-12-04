@@ -1,4 +1,6 @@
 import { buildShellParts, validateShell } from './shell.mjs';
+import { colorSculpture, validateSculptureMarks } from './sculpture-marks.mjs';
+import { validateSculpture } from './sculpture.mjs';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 
 export const faces = ['bottom', 'top', 'front', 'right', 'back', 'left'];
@@ -19,6 +21,10 @@ const hex = s => typeof s === 'string' && /^#[a-f0-9]{6}$/i.test(s);
 const pair = (p,min,max) => Array.isArray(p) && p.length === 2 && p.every(n => num(n,min,max));
 
 export function validatePlan(input) {
+  if (input && Object.hasOwn(input,'sculpture')) {
+    if (!str(input.title,52)) throw new Error('The sculpture needs a title.');
+    return {title:input.title.trim(),sculpture:{...validateSculpture(input.sculpture),marks:validateSculptureMarks(input.sculpture.marks)}};
+  }
   if (input && Object.hasOwn(input,'shell')) {
     if (!str(input.title,52)) throw new Error('The shell needs a title.');
     return {title:input.title.trim(),shell:validateShell(input.shell)};
@@ -197,15 +203,20 @@ function placeSeamLabels(seams,occupied,existing) {
   }
   for (const {anchor,out,label} of overflow) {
     let choice;
-    for (const radius of [3,4.5,6,9,13,18,24]) {
-      for (const angle of [0,.45,-.45,.88,-.88,1.42,-1.42,2.1,-2.1,Math.PI]) {
-        const a=out+angle;
-        const point={x:anchor.x+Math.cos(a)*radius,y:anchor.y+Math.sin(a)*radius};
-        const shape=rectangle(point.x,point.y,label);
-        if (free(shape) && occupied.every(poly=>!overlaps(poly,shape))) {
-          choice={point,shape};
-          break;
+    // Prefer blank paper; on dense sculpture nets fall back to a nearby
+    // facet, still tied to its seam by a leader line.
+    for (const blank of [true,false]) {
+      for (const radius of blank?[3,4.5,6,9,13,18,24]:[3,4.5,6,8]) {
+        for (const angle of [0,.45,-.45,.88,-.88,1.42,-1.42,2.1,-2.1,Math.PI]) {
+          const a=out+angle;
+          const point={x:anchor.x+Math.cos(a)*radius,y:anchor.y+Math.sin(a)*radius};
+          const shape=rectangle(point.x,point.y,label);
+          if (free(shape) && (!blank || occupied.every(poly=>!overlaps(poly,shape)))) {
+            choice={point,shape};
+            break;
+          }
         }
+        if (choice) break;
       }
       if (choice) break;
     }
@@ -330,7 +341,8 @@ function assertAssemblyClear(solids) {
 
 export function buildKit(input) {
   const plan = validatePlan(input);
-  const parts='shell' in plan ? buildShellParts(plan,foldMatrices,placeSeamLabels) : buildLegacyParts(plan);
+  const parts=('shell' in plan || 'sculpture' in plan) ? buildShellParts(plan,foldMatrices,placeSeamLabels) : buildLegacyParts(plan);
+  if ('sculpture' in plan) colorSculpture(parts,plan.sculpture.marks);
   return measureKit(plan,parts);
 }
 

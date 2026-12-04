@@ -11,7 +11,7 @@ import {paginate} from '../src/print.mjs';
 import {monkeyImage,shellFixtures} from './shell-fixtures.mjs';
 import sharp from 'sharp';
 
-test('uploaded animal, camera, landmark and plush monkey produce shell kits through the vision API',async(t)=>{
+test('uploaded animal, camera, landmark and plush monkey produce faceted sculpture kits through the vision API',async(t)=>{
   const provider=await mockVision();
   const child=spawn(process.execPath,['server.mjs'],{
     env:{...process.env,NODE_ENV:'production',HOST:'127.0.0.1',PORT:'0',VISION_BASE_URL:provider.url,VISION_MODEL:'fixture-vision',VISION_API_KEY:'fixture-key'}
@@ -37,10 +37,14 @@ test('uploaded animal, camera, landmark and plush monkey produce shell kits thro
     assert.equal(result.status,200,`${key}: ${JSON.stringify(output)}`);
     const {plan}=output;
     assert.equal(plan.title,expected.title);
-    assert.ok(plan.shell);
+    assert.ok(plan.sculpture);
+    assert.equal(plan.shell,undefined);
+    assert.ok(plan.sculpture.features.length>=3);
     const kit=buildKit(plan);
-    assert.ok(kit.parts.length<=3,`${key} should need at most three cutouts`);
-    if (key==='camera') assert.equal(kit.parts.length,1);
+    assert.ok(kit.size.z>20,`${key} needs real depth`);
+    assert.ok(kit.parts.every(p=>p.part.mount===null));
+    assert.ok(kit.parts.some(p=>p.planes.some(f=>f.n.z>.12&&f.n.z<.95)));
+    assert.ok(kit.parts.some(p=>p.planes.some(f=>f.n.z<-.12&&f.n.z>-.95)));
     for (const format of ['a4','letter']) {
       const response=await fetch(url+'/api/pdf',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({plan,format})});
       assert.equal(response.status,200);

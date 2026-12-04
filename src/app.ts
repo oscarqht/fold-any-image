@@ -1,7 +1,7 @@
 import './style.css';
 import {buildKit} from './geometry.mjs';
 import {samples} from './samples.mjs';
-import {illustration,instruction,paginate,paperSizes} from './print.mjs';
+import {illustration,instruction,paginate,paperSizes,photoMatrix,shellArtwork} from './print.mjs';
 import {PaperScene,type Kit,type Mode} from './scene';
 import {icon,logo} from './icons';
 
@@ -132,7 +132,7 @@ function renderDetails() {
   get('#details').innerHTML=`
     <div class="kit-overline"><span>${icon('box')} CURRENT KIT</span>${activeSample?'<span class="badge">Sample</span>':''}</div>
     <h2 class="kit-title">${esc(kit.plan.title)}</h2>
-    <div class="kit-meta"><span>${kit.parts.length} ${'shell' in kit.plan?(kit.parts.length===1?'connected cutout':'connected cutouts'):(kit.parts.length===1?'paper part':'paper parts')}</span><i></i><span>${size} cm tall</span></div>
+    <div class="kit-meta"><span>${kit.parts.length} ${('shell' in kit.plan || 'sculpture' in kit.plan)?(kit.parts.length===1?'connected cutout':'connected cutouts'):(kit.parts.length===1?'paper part':'paper parts')}</span><i></i><span>${size} cm tall</span></div>
     <button class="primary print-action" data-action="open-print">${icon('printer')} Open print kit ${icon('arrow')}</button>`;
   app.querySelectorAll<HTMLButtonElement>('[data-sample]').forEach(button=>{
     button.setAttribute('aria-pressed',String(button.dataset.sample===activeSample));
@@ -142,7 +142,7 @@ function renderDetails() {
 function svgPoints(points:{x:number;y:number}[]) {return points.map(p=>p.x.toFixed(3)+','+p.y.toFixed(3)).join(' ');}
 function drawPrint() {
   const layout=paginate(kit,format);
-  const shell='shell' in kit.plan;
+  const shell=('shell' in kit.plan || 'sculpture' in kit.plan);
   const total=layout.sheets.length+layout.guide.length;
   sheet=Math.min(sheet,total-1);
   const cutSheet=layout.sheets[sheet];
@@ -150,13 +150,24 @@ function drawPrint() {
   const {width,height,scale}=layout;
   const line=([x1,y1,x2,y2]:number[],style='')=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="${style}"/>`;
   const polygon=(points:{x:number;y:number}[],color:string)=>`<polygon points="${svgPoints(points)}" fill="${color}"/>`;
+  const photo=shellArtwork(kit);
+  const netFace=(part:Kit['parts'][number],i:number)=>{
+    const face=part.net.faces[i];
+    let fill=polygon(face.points,face.color);
+    if (photo && part.planes[i].name==='front') {
+      const clip=`photo-clip-${part.id}-${i}`;
+      fill+=`<defs><clipPath id="${clip}"><polygon points="${svgPoints(face.points)}"/></clipPath></defs>
+        <g clip-path="url(#${clip})"><image href="${photo}" width="1" height="1" preserveAspectRatio="none" transform="matrix(${photoMatrix(part,i).join(' ')})"/></g>`;
+    } else fill+=face.marks.map(mark=>polygon(mark.points,mark.color)).join('');
+    return fill+face.joints.map(joint=>`<polygon class="join" points="${svgPoints(joint)}" fill="none"/>`).join('');
+  };
   const pageBody=cutSheet? `
       <g class="sheet-key">${line([12,31,22,31])}<text x="25" y="32">Cut</text>
       ${line([41,31,51,31],'fold')}<text x="54" y="32">Score and fold</text>
       <path d="M 94 31 L 96 28 H 102 L 104 31 Z" fill="#e5dcef"/><text x="107" y="32">Glue tab</text>${shell?'':'<line class="join" x1="128" y1="31" x2="138" y2="31"/><text x="141" y="32">Join outline</text>'}</g>
       ${cutSheet.map(({part,x,y,tx,ty})=>`<g><text x="${x}" y="${y+4}" class="sheet-name">${part.id}. ${esc(part.part.name)}</text>
         <g transform="translate(${tx},${ty}) scale(${scale})">
-          ${part.net.faces.map(face=>polygon(face.points,face.color)+face.marks.map(mark=>polygon(mark.points,mark.color)).join('')+face.joints.map(joint=>`<polygon class="join" points="${svgPoints(joint)}" fill="none"/>`).join('')).join('')}
+          ${part.net.faces.map((_,i)=>netFace(part,i)).join('')}
           ${part.net.tabs.map(tab=>polygon(tab,'#e5dcef')).join('')}
           ${part.net.cut.map(edge=>line(edge)).join('')}${part.net.fold.map(edge=>line(edge,'fold')).join('')}
           ${part.net.labels.map(label=>label.leader?line(label.leader,'leader'):'').join('')}
@@ -165,7 +176,7 @@ function drawPrint() {
       ${line([12,height-15,62,height-15])}<text x="12" y="${height-10}" class="sheet-name">50 mm scale check • Print at actual size (100%)</text>`
     : `<g class="sheet-key"><text x="12" y="32">Cut the solid lines. Score the dashed lines, then fold with color facing out.</text>
       <text x="12" y="38">Glue tabs behind the edge with a matching number.</text>
-      <text x="12" y="44">${shell?'Start with the side walls, then close the shell.':'Match the A-labels to attach each part.'}</text></g>
+      <text x="12" y="44">${'sculpture' in kit.plan?'Pre-fold each piece, then glue tabs to their matching numbers.':shell?'Start with the side walls, then close the shell.':'Match the A-labels to attach each part.'}</text></g>
       ${layout.guide[sheet-layout.sheets.length].map((part,i)=>{
         const box=(width-24)/2-5;
         const x=12+(i%2)*(width-24)/2, y=51+Math.floor(i/2)*61;
@@ -195,7 +206,7 @@ function updateFoldLabels() {
   const scrub=get<HTMLInputElement>('#scrub');
   if (scrub && document.activeElement!==scrub) scrub.value=String(step+progress);
   get('#fold-step').textContent=`Step ${step+1} of ${kit.parts.length} · ${solid.part.name}`;
-  get('#fold-note').textContent=progress<.58?'Score the creases and fold the panels.':instruction(solid,'shell' in kit.plan);
+  get('#fold-note').textContent=progress<.58?'Score the creases and fold the panels.':instruction(solid,('shell' in kit.plan || 'sculpture' in kit.plan));
   get<HTMLButtonElement>('[data-action="prev"]').disabled=step===0&&progress===0;
   get<HTMLButtonElement>('[data-action="next"]').disabled=step===kit.parts.length-1&&progress===1;
   const play=get<HTMLButtonElement>('[data-action="play"]');
